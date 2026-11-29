@@ -1,4 +1,4 @@
-const CACHE_VERSION = "exampilot-shell-v14";
+const CACHE_VERSION = "exampilot-shell-v15";
 const SHELL_CACHE = CACHE_VERSION;
 const OFFLINE_URL = "./offline.html";
 const SUPABASE_LIBRARY_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";

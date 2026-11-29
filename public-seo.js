@@ -44,21 +44,21 @@
   }
 
   var studyNavigation = [
-    ["JAMB", "/jamb/", "book"],
-    ["WAEC", "/waec/", "book"],
-    ["NECO", "/neco/", "book"],
-    ["NABTEB", "/nabteb/", "book"]
+    ["JAMB", "/jamb/", "jamb"],
+    ["WAEC", "/waec/", "waec"],
+    ["NECO", "/neco/", "neco"],
+    ["NABTEB", "/nabteb/", "nabteb"]
   ];
 
   var practiceNavigation = [
-    ["Mock Exams", "/mock-exams/", "exam"],
-    ["UTME Challenge 2027", "/weekly-utme-challenge/", "challenge"],
+    ["Mock Exams", "/mock-exams/", "clipboard"],
+    ["UTME Challenge 2027", "/weekly-utme-challenge/", "trophy"],
     ["AI Tutor", "/ai-tutor/", "sparkle"]
   ];
 
   var exploreNavigation = [
-    ["Articles & Resources", "/articles/", "book"],
-    ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "exam"]
+    ["Articles & Resources", "/articles/", "article"],
+    ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "lightbulb"]
   ];
 
   var desktopNavigation = [
@@ -82,7 +82,21 @@
     challenge: '<path d="m12 3 2.6 5.3 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/>',
     sparkle: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
     download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
-    arrow: '<path d="M4 12h15"/><path d="m13 5 7 7-7 7"/>'
+    arrow: '<path d="M4 12h15"/><path d="m13 5 7 7-7 7"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+    userPlus: '<circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0"/><path d="M19 8v6M16 11h6"/>',
+    graduation: '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+    jamb: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>',
+    waec: '<path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="m9.5 12 2 2 3.5-4"/>',
+    neco: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8M8 11h6"/>',
+    nabteb: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    practice: '<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4V8z"/>',
+    clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
+    trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>',
+    explore: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+    article: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8M8 9h2"/>',
+    lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>'
   };
 
   function escapeHtml(value) {
@@ -124,13 +138,28 @@
       "</a>";
   }
 
-  function mobileLinkMarkup(item, currentPath) {
+  function mobileLinkMarkup(item, currentPath, linkClass) {
     var current = currentPath && currentPath === item[1];
-    return '<a class="seo-mobile-nav__link" href="' + escapeHtml(item[1]) + '"' +
+    return '<a class="' + linkClass + '" href="' + escapeHtml(item[1]) + '"' +
       (current ? ' aria-current="page"' : "") + ">" +
       navigationIconMarkup(item[2], "seo-mobile-nav__icon") +
-      "<span>" + escapeHtml(item[0]) + "</span>" +
+      '<span class="seo-mobile-nav__label">' + escapeHtml(item[0]) + "</span>" +
       "</a>";
+  }
+
+  function mobileDropdownMarkup(panelId, label, iconName, items, currentPath) {
+    return '<div class="seo-mobile-nav__group">' +
+      '<button class="seo-mobile-nav__trigger" type="button" aria-expanded="false" aria-controls="' + escapeHtml(panelId) + '">' +
+        navigationIconMarkup(iconName, "seo-mobile-nav__icon") +
+        '<span class="seo-mobile-nav__label">' + escapeHtml(label) + "</span>" +
+        navigationIconMarkup("chevron", "seo-mobile-nav__chevron") +
+      "</button>" +
+      '<div class="seo-mobile-nav__panel" id="' + escapeHtml(panelId) + '" hidden>' +
+        items.map(function (item) {
+          return mobileLinkMarkup(item, currentPath, "seo-mobile-nav__sublink");
+        }).join("") +
+      "</div>" +
+    "</div>";
   }
 
   function renderHeader(target, options) {
@@ -170,49 +199,34 @@
         "</div>" +
         '<nav class="seo-mobile-nav" id="public-mobile-nav" aria-label="Mobile navigation" data-open="false" hidden>' +
           '<div class="seo-mobile-nav__inner">' +
-            mobileLinkMarkup(["Home", "/", "home"], currentPath) +
-            '<div class="seo-mobile-nav__section">' +
-              '<p class="seo-mobile-nav__section-label">Study</p>' +
-              '<div class="seo-mobile-nav__grid">' +
-                studyNavigation.map(function (item) {
-                  return mobileLinkMarkup(item, currentPath);
-                }).join("") +
-              "</div>" +
+            '<div class="seo-mobile-nav__auth-row">' +
+              mobileLinkMarkup(["Sign In", "/student.html", "user"], currentPath, "seo-mobile-nav__auth seo-mobile-nav__auth--outline") +
+              mobileLinkMarkup(["Register", "/student.html#register", "userPlus"], currentPath, "seo-mobile-nav__auth seo-mobile-nav__auth--solid") +
             "</div>" +
-            '<div class="seo-mobile-nav__section">' +
-              '<p class="seo-mobile-nav__section-label">Practice &amp; Test</p>' +
-              '<div class="seo-mobile-nav__grid">' +
-                practiceNavigation.map(function (item) {
-                  return mobileLinkMarkup(item, currentPath);
-                }).join("") +
-              "</div>" +
-            "</div>" +
-            '<div class="seo-mobile-nav__section">' +
-              '<p class="seo-mobile-nav__section-label">Explore</p>' +
-              '<div class="seo-mobile-nav__grid">' +
-                exploreNavigation.map(function (item) {
-                  return mobileLinkMarkup(item, currentPath);
-                }).join("") +
-              "</div>" +
-            "</div>" +
-            '<section class="seo-mobile-download" aria-labelledby="seo-mobile-download-title">' +
-              '<div class="seo-mobile-download__copy">' +
-                '<h2 id="seo-mobile-download-title">Download App</h2>' +
-                "<p>Practice on the go with the ExamPilot Android app.</p>" +
-              "</div>" +
-              '<a class="seo-mobile-download__button" href="/download/"' +
-                (currentPath === "/download/" ? ' aria-current="page"' : "") + ">" +
-                "<span>Download Now</span>" +
-                navigationIconMarkup("download", "seo-mobile-download__icon") +
-              "</a>" +
-            "</section>" +
+            mobileLinkMarkup(["Home", "/", "home"], currentPath, "seo-mobile-nav__row") +
+            mobileDropdownMarkup("seo-mobile-panel-study", "Study", "graduation", studyNavigation, currentPath) +
+            mobileDropdownMarkup("seo-mobile-panel-practice", "Practice & Test", "practice", practiceNavigation, currentPath) +
+            mobileDropdownMarkup("seo-mobile-panel-explore", "Explore", "explore", exploreNavigation, currentPath) +
+            mobileLinkMarkup(["Download App", "/download/", "download"], currentPath, "seo-mobile-nav__row seo-mobile-nav__row--download") +
           "</div>" +
         "</nav>" +
       "</header>";
 
     var button = element.querySelector(".seo-menu-toggle");
     var mobileNav = element.querySelector("#public-mobile-nav");
+    var dropdownTriggers = mobileNav.querySelectorAll(".seo-mobile-nav__trigger");
     var mobileNavCloseTimer;
+
+    function collapseMobileDropdowns() {
+      dropdownTriggers.forEach(function (trigger) {
+        var panelId = trigger.getAttribute("aria-controls");
+        var panel = panelId ? document.getElementById(panelId) : null;
+        trigger.setAttribute("aria-expanded", "false");
+        if (panel) {
+          panel.hidden = true;
+        }
+      });
+    }
 
     function setMobileNavOpen(open, restoreFocus) {
       window.clearTimeout(mobileNavCloseTimer);
@@ -228,6 +242,7 @@
           }
         });
       } else {
+        collapseMobileDropdowns();
         mobileNavCloseTimer = window.setTimeout(function () {
           if (button.getAttribute("aria-expanded") === "false") {
             mobileNav.hidden = true;
@@ -242,6 +257,18 @@
     button.addEventListener("click", function () {
       var isOpen = button.getAttribute("aria-expanded") === "true";
       setMobileNavOpen(!isOpen, isOpen);
+    });
+
+    dropdownTriggers.forEach(function (trigger) {
+      trigger.addEventListener("click", function () {
+        var isExpanded = trigger.getAttribute("aria-expanded") === "true";
+        var panelId = trigger.getAttribute("aria-controls");
+        var panel = panelId ? document.getElementById(panelId) : null;
+        trigger.setAttribute("aria-expanded", String(!isExpanded));
+        if (panel) {
+          panel.hidden = isExpanded;
+        }
+      });
     });
 
     window.addEventListener("resize", function () {
@@ -502,7 +529,8 @@
               '<li><a href="/jamb/syllabus/">JAMB Syllabus</a></li>' +
               '<li><a href="/jamb/practice-questions/">Practice Questions</a></li>' +
               '<li><a href="/jamb/brochure/">Brochure &amp; Courses</a></li>' +
-              '<li><a href="/student.html">Sign In / Register</a></li>' +
+              '<li><a href="/student.html">Sign In</a></li>' +
+              '<li><a href="/student.html#register">Register</a></li>' +
               '<li><a href="/terms.html">Terms &amp; Policies</a></li>' +
               '<li><a href="mailto:support@exampilot.com.ng">Support &amp; Contact</a></li>' +
             "</ul></div>" +
