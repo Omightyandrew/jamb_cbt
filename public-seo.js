@@ -43,14 +43,47 @@
     } catch (_) {}
   }
 
-  var navigation = [
-    ["JAMB", "/jamb/"],
-    ["WAEC", "/waec/"],
-    ["NECO", "/neco/"],
-    ["NABTEB", "/nabteb/"],
-    ["Mock Exams", "/mock-exams/"],
-    ["AI Tutor", "/ai-tutor/"]
+  var studyNavigation = [
+    ["JAMB", "/jamb/", "book"],
+    ["WAEC", "/waec/", "book"],
+    ["NECO", "/neco/", "book"],
+    ["NABTEB", "/nabteb/", "book"]
   ];
+
+  var practiceNavigation = [
+    ["Mock Exams", "/mock-exams/", "exam"],
+    ["UTME Challenge 2027", "/weekly-utme-challenge/", "challenge"],
+    ["AI Tutor", "/ai-tutor/", "sparkle"]
+  ];
+
+  var exploreNavigation = [
+    ["Articles & Resources", "/articles/", "book"],
+    ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "exam"]
+  ];
+
+  var desktopNavigation = [
+    ["Home", "/", "home"],
+    ["JAMB", "/jamb/", "book"],
+    ["WAEC", "/waec/", "book"],
+    ["NECO", "/neco/", "book"],
+    ["NABTEB", "/nabteb/", "book"],
+    ["Mock Exams", "/mock-exams/", "exam"],
+    ["UTME Challenge 2027", "/weekly-utme-challenge/", "challenge"],
+    ["AI Tutor", "/ai-tutor/", "sparkle"],
+    ["Articles & Resources", "/articles/", "book"],
+    ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "exam"],
+    ["Download App", "/download/", "download"]
+  ];
+
+  var mobileNavigationIcons = {
+    home: '<path d="m3 10 9-7 9 7"/><path d="M5 9v12h14V9"/><path d="M9 21v-7h6v7"/>',
+    book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5v14A2.5 2.5 0 0 1 6.5 17H20"/>',
+    exam: '<path d="M8 3h8l4 4v14H4V3z"/><path d="M16 3v5h5"/><path d="M8 13h8M8 17h8"/>',
+    challenge: '<path d="m12 3 2.6 5.3 5.9.9-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.9z"/>',
+    sparkle: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+    download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+    arrow: '<path d="M4 12h15"/><path d="m13 5 7 7-7 7"/>'
+  };
 
   function escapeHtml(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (character) {
@@ -75,6 +108,31 @@
       escapeHtml(label) + "</a>";
   }
 
+  function navigationIconMarkup(name, className) {
+    return '<svg class="' + className + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+      mobileNavigationIcons[name] +
+      "</svg>";
+  }
+
+  function navigationLinkMarkup(item, currentPath, className) {
+    var current = currentPath && currentPath === item[1];
+    return '<a class="' + className + (item[1] === "/download/" ? " seo-primary-nav__link--download" : "") +
+      '" href="' + escapeHtml(item[1]) + '"' +
+      (current ? ' aria-current="page"' : "") + ">" +
+      navigationIconMarkup(item[2], className + "__icon") +
+      "<span>" + escapeHtml(item[0]) + "</span>" +
+      "</a>";
+  }
+
+  function mobileLinkMarkup(item, currentPath) {
+    var current = currentPath && currentPath === item[1];
+    return '<a class="seo-mobile-nav__link" href="' + escapeHtml(item[1]) + '"' +
+      (current ? ' aria-current="page"' : "") + ">" +
+      navigationIconMarkup(item[2], "seo-mobile-nav__icon") +
+      "<span>" + escapeHtml(item[0]) + "</span>" +
+      "</a>";
+  }
+
   function renderHeader(target, options) {
     var element = typeof target === "string" ? document.querySelector(target) : target;
     var settings = options || {};
@@ -84,43 +142,123 @@
     }
 
     var currentPath = settings.currentPath || "";
-    var links = navigation.map(function (item) {
-      return linkMarkup(item[0], item[1], currentPath);
+    var desktopLinks = desktopNavigation.map(function (item) {
+      return navigationLinkMarkup(item, currentPath, "seo-primary-nav__link");
     }).join("");
 
     element.innerHTML =
       '<header class="seo-header">' +
         '<div class="seo-container seo-header__inner">' +
           '<a class="seo-brand" href="/" aria-label="ExamPilot home">' +
-            '<img class="ep-logo" src="' + escapeHtml(settings.logo || LOGO) + '" alt="ExamPilot">' +
+            '<img class="ep-logo" src="' + escapeHtml(settings.logo || LIGHT_LOGO) + '" alt="ExamPilot">' +
           "</a>" +
+          '<a class="seo-cta seo-cta--primary seo-header__cta" href="/student.html"' +
+            (currentPath === "/student.html" ? ' aria-current="page"' : "") + ">" +
+            "<span>Start Practicing</span>" +
+            navigationIconMarkup("arrow", "seo-header__action-icon") +
+          "</a>" +
+          '<button class="seo-menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav">' +
+            '<svg class="seo-menu-toggle__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">' +
+              '<path class="seo-menu-toggle__bars" d="M4 6h16M4 12h16M4 18h16"/>' +
+              '<path class="seo-menu-toggle__close" d="m6 6 12 12M18 6 6 18"/>' +
+            "</svg>" +
+            '<span class="seo-menu-toggle__label">Menu</span>' +
+          "</button>" +
           '<nav class="seo-primary-nav" aria-label="Primary navigation">' +
-            links +
+            desktopLinks +
           "</nav>" +
-          '<a class="seo-cta seo-cta--primary seo-header__cta" href="/student.html">Start Practicing</a>' +
-          '<button class="seo-menu-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="public-mobile-nav">Menu</button>' +
         "</div>" +
-        '<nav class="seo-mobile-nav seo-container" id="public-mobile-nav" aria-label="Mobile navigation" data-open="false" hidden>' +
-          links +
-          '<a class="seo-cta seo-cta--primary" href="/student.html">Start Practicing</a>' +
+        '<nav class="seo-mobile-nav" id="public-mobile-nav" aria-label="Mobile navigation" data-open="false" hidden>' +
+          '<div class="seo-mobile-nav__inner">' +
+            mobileLinkMarkup(["Home", "/", "home"], currentPath) +
+            '<div class="seo-mobile-nav__section">' +
+              '<p class="seo-mobile-nav__section-label">Study</p>' +
+              '<div class="seo-mobile-nav__grid">' +
+                studyNavigation.map(function (item) {
+                  return mobileLinkMarkup(item, currentPath);
+                }).join("") +
+              "</div>" +
+            "</div>" +
+            '<div class="seo-mobile-nav__section">' +
+              '<p class="seo-mobile-nav__section-label">Practice &amp; Test</p>' +
+              '<div class="seo-mobile-nav__grid">' +
+                practiceNavigation.map(function (item) {
+                  return mobileLinkMarkup(item, currentPath);
+                }).join("") +
+              "</div>" +
+            "</div>" +
+            '<div class="seo-mobile-nav__section">' +
+              '<p class="seo-mobile-nav__section-label">Explore</p>' +
+              '<div class="seo-mobile-nav__grid">' +
+                exploreNavigation.map(function (item) {
+                  return mobileLinkMarkup(item, currentPath);
+                }).join("") +
+              "</div>" +
+            "</div>" +
+            '<section class="seo-mobile-download" aria-labelledby="seo-mobile-download-title">' +
+              '<div class="seo-mobile-download__copy">' +
+                '<h2 id="seo-mobile-download-title">Download App</h2>' +
+                "<p>Practice on the go with the ExamPilot Android app.</p>" +
+              "</div>" +
+              '<a class="seo-mobile-download__button" href="/download/"' +
+                (currentPath === "/download/" ? ' aria-current="page"' : "") + ">" +
+                "<span>Download Now</span>" +
+                navigationIconMarkup("download", "seo-mobile-download__icon") +
+              "</a>" +
+            "</section>" +
+          "</div>" +
         "</nav>" +
       "</header>";
 
     var button = element.querySelector(".seo-menu-toggle");
     var mobileNav = element.querySelector("#public-mobile-nav");
+    var mobileNavCloseTimer;
+
+    function setMobileNavOpen(open, restoreFocus) {
+      window.clearTimeout(mobileNavCloseTimer);
+      button.setAttribute("aria-expanded", String(open));
+      button.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+      button.querySelector(".seo-menu-toggle__label").textContent = open ? "Close" : "Menu";
+      mobileNav.dataset.open = String(open);
+      if (open) {
+        mobileNav.hidden = false;
+        window.requestAnimationFrame(function () {
+          if (button.getAttribute("aria-expanded") === "true") {
+            mobileNav.dataset.open = "true";
+          }
+        });
+      } else {
+        mobileNavCloseTimer = window.setTimeout(function () {
+          if (button.getAttribute("aria-expanded") === "false") {
+            mobileNav.hidden = true;
+          }
+        }, 220);
+      }
+      if (restoreFocus) {
+        button.focus();
+      }
+    }
 
     button.addEventListener("click", function () {
       var isOpen = button.getAttribute("aria-expanded") === "true";
-      button.setAttribute("aria-expanded", String(!isOpen));
-      button.setAttribute("aria-label", isOpen ? "Open navigation" : "Close navigation");
-      mobileNav.dataset.open = String(!isOpen);
-      mobileNav.hidden = isOpen;
+      setMobileNavOpen(!isOpen, isOpen);
+    });
+
+    window.addEventListener("resize", function () {
+      if (window.innerWidth > 760 && button.getAttribute("aria-expanded") === "true") {
+        setMobileNavOpen(false, false);
+      }
+    });
+
+    mobileNav.addEventListener("click", function (event) {
+      if (event.target.closest("a")) {
+        setMobileNavOpen(false, false);
+      }
     });
 
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && button.getAttribute("aria-expanded") === "true") {
-        button.click();
-        button.focus();
+        setMobileNavOpen(false, true);
       }
     });
   }
