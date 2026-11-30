@@ -22,7 +22,7 @@
     var buttons = getButtons();
     var labels = Array.from(document.querySelectorAll("#notificationSettingLabel, .notification-setting-label"));
     var descriptions = Array.from(document.querySelectorAll("#notificationSettingDescription, .notification-setting-description"));
-    var isOn = state === "on";
+    var isOn = state === "on" && ("Notification" in window && Notification.permission === "granted");
     var isBusy = state === "loading";
 
     buttons.forEach(function (button) {
@@ -183,7 +183,11 @@
   }
 
   async function toggleNotifications() {
-    if (localStorage.getItem(PREFERENCE_KEY) === "on") {
+    if (
+      "Notification" in window &&
+      Notification.permission === "granted" &&
+      localStorage.getItem(PREFERENCE_KEY) === "on"
+    ) {
       await disableNotifications();
     } else {
       await enableNotifications({ interactive: true });
@@ -212,6 +216,9 @@
   }
 
   window.enableExamPilotNotifications = toggleNotifications;
+  window.ExamPilotPush = {
+    enableNotifications: enableNotifications
+  };
 
   function init() {
     var buttons = getButtons();

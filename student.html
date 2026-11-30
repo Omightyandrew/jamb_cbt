@@ -606,7 +606,7 @@ content="width=device-width, initial-scale=1.0"
 <!-- LOGIN -->
 
 <div
-    class="student-box"
+    class="student-box hidden"
     id="loginBox"
 >
 
@@ -1092,7 +1092,23 @@ function showMessage(
    SHOW LOGIN
 ======================================== */
 
+let initialAuthFallbackTimer = null;
+
+function clearInitialAuthFallbackTimer() {
+
+    if (initialAuthFallbackTimer) {
+
+        clearTimeout(initialAuthFallbackTimer);
+
+        initialAuthFallbackTimer = null;
+
+    }
+
+}
+
 function hideStudentBoxes() {
+
+    clearInitialAuthFallbackTimer();
 
     [
         "loginBox",
@@ -3772,23 +3788,36 @@ window.addEventListener("hashchange", function() {
 
 (async function() {
 
-    if (
-        !(window.location.hash || "").includes("type=recovery") &&
-        !(window.location.search || "").includes("type=recovery")
-    ) {
-        showInitialAuthBox();
-    }
+    initialAuthFallbackTimer = setTimeout(function() {
 
-    const recovering =
-        await checkPasswordRecovery();
-
-
-    if (
-        !recovering
-    ) {
+        initialAuthFallbackTimer = null;
 
         showInitialAuthBox();
-        await checkLogin();
+
+    }, 3000);
+
+    try {
+
+        const recovering =
+            await checkPasswordRecovery();
+
+
+        if (
+            !recovering
+        ) {
+
+            await checkLogin();
+
+        }
+
+    } catch (startupError) {
+
+        console.error(
+            "Startup auth check error:",
+            startupError
+        );
+
+        showInitialAuthBox();
 
     }
 

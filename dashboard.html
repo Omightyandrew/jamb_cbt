@@ -1466,6 +1466,108 @@ button {
 @media(max-width:520px){.dashboard-modal-backdrop{padding:66px 10px 12px}.dashboard-modal{max-height:calc(100vh - 78px);border-radius:16px}.dashboard-modal-head{padding:15px}.student-notification-list{padding:12px;}}
 @media(max-width:520px){.dashboard-modal,.dashboard-modal-head,.student-notification-list,.student-notification-item{min-width:0}.dashboard-modal-head>div{min-width:0;flex:1 1 auto}.dashboard-modal-head h2,.dashboard-modal-head p,.student-notification-item h3,.student-notification-item p,.student-notification-item small{overflow-wrap:anywhere;word-break:break-word}.dashboard-modal-head button{width:44px;height:44px;flex:0 0 44px}.student-notification-list{overflow-x:hidden;overflow-y:auto}.student-notification-item small{font-size:11px}}
 
+/* Notification Opt-In Banner */
+.notification-optin-banner {
+    background: linear-gradient(145deg, #ffffff 0%, #f4faf6 100%);
+    border: 1px solid rgba(0, 135, 81, .18);
+    border-radius: 16px;
+    padding: 14px 16px;
+    margin-bottom: 18px;
+    box-shadow: 0 4px 16px rgba(0, 73, 45, .05);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.notification-optin-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+.notification-optin-copy {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+}
+.notification-optin-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--jamb-light);
+    color: var(--jamb-dark);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    flex-shrink: 0;
+}
+.notification-optin-copy p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: #173d2a;
+    font-weight: 600;
+}
+.notification-optin-close {
+    border: 0;
+    background: #eef4f0;
+    color: #496057;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.notification-optin-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.notification-optin-enable {
+    border: 0;
+    border-radius: 10px;
+    background: #087f3e;
+    color: #fff;
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    min-height: 40px;
+}
+.notification-optin-dismiss {
+    border: 1px solid #d7e3dc;
+    border-radius: 10px;
+    background: #fff;
+    color: #496057;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 40px;
+}
+@media (min-width: 680px) {
+    .notification-optin-banner {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 18px;
+    }
+    .notification-optin-row {
+        align-items: center;
+        flex: 1 1 auto;
+    }
+    .notification-optin-close {
+        display: none;
+    }
+    .notification-optin-actions {
+        flex-shrink: 0;
+    }
+}
+
 /* Daily Challenge Engagement Widget */
 .challenge-widget {
     background: linear-gradient(145deg, #ffffff 0%, #f4faf6 100%);
@@ -1851,6 +1953,19 @@ button {
 </div>
 </div>
 <main class="page">
+<section aria-label="Notification opt-in" class="notification-optin-banner hidden" id="notificationOptInBanner">
+    <div class="notification-optin-row">
+        <div class="notification-optin-copy">
+            <div class="notification-optin-icon" aria-hidden="true">🔔</div>
+            <p>Never miss your Daily Challenge or exam updates</p>
+        </div>
+        <button aria-label="Dismiss notification banner" class="notification-optin-close" id="notificationOptInCloseBtn" type="button">×</button>
+    </div>
+    <div class="notification-optin-actions">
+        <button class="notification-optin-enable" id="notificationOptInEnableBtn" type="button">Enable Notifications</button>
+        <button class="notification-optin-dismiss" id="notificationOptInNotNowBtn" type="button">Not now</button>
+    </div>
+</section>
 <aside aria-label="Daily Challenge" class="challenge-widget" id="challengeWidget">
     <div class="challenge-widget-top">
         <div class="challenge-widget-title-group">
@@ -3294,7 +3409,80 @@ document.addEventListener("keydown", function(event) {
     }
 });
 
-loadDashboardStudent();
+const NOTIFICATION_BANNER_DISMISS_KEY = "exampilotNotificationBannerDismissedAt";
+const NOTIFICATION_BANNER_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function supportsDashboardNotifications() {
+    return Boolean(
+        window.isSecureContext &&
+        "Notification" in window &&
+        "PushManager" in window &&
+        "serviceWorker" in navigator &&
+        "ServiceWorkerRegistration" in window &&
+        "pushManager" in ServiceWorkerRegistration.prototype
+    );
+}
+
+function dismissNotificationOptInBanner() {
+    const banner = document.getElementById("notificationOptInBanner");
+    if (banner) {
+        banner.classList.add("hidden");
+    }
+    try {
+        localStorage.setItem(NOTIFICATION_BANNER_DISMISS_KEY, String(Date.now()));
+    } catch (_) {}
+}
+
+function maybeShowNotificationOptInBanner() {
+    const banner = document.getElementById("notificationOptInBanner");
+    if (!banner || !supportsDashboardNotifications()) {
+        return;
+    }
+    if (Notification.permission !== "default") {
+        banner.classList.add("hidden");
+        return;
+    }
+    try {
+        const rawDismissedAt = localStorage.getItem(NOTIFICATION_BANNER_DISMISS_KEY);
+        const dismissedAt = rawDismissedAt ? Number(rawDismissedAt) : 0;
+        if (dismissedAt && (Date.now() - dismissedAt) < NOTIFICATION_BANNER_DISMISS_MS) {
+            return;
+        }
+    } catch (_) {}
+
+    banner.classList.remove("hidden");
+
+    if (!banner.dataset.bound) {
+        banner.dataset.bound = "true";
+        const enableBtn = document.getElementById("notificationOptInEnableBtn");
+        const notNowBtn = document.getElementById("notificationOptInNotNowBtn");
+        const closeBtn = document.getElementById("notificationOptInCloseBtn");
+
+        if (notNowBtn) {
+            notNowBtn.addEventListener("click", dismissNotificationOptInBanner);
+        }
+        if (closeBtn) {
+            closeBtn.addEventListener("click", dismissNotificationOptInBanner);
+        }
+        if (enableBtn) {
+            enableBtn.addEventListener("click", async function () {
+                if (window.ExamPilotPush && typeof window.ExamPilotPush.enableNotifications === "function") {
+                    const enabled = await window.ExamPilotPush.enableNotifications({ interactive: true });
+                    if (enabled || Notification.permission !== "default") {
+                        banner.classList.add("hidden");
+                    }
+                } else if (typeof window.enableExamPilotNotifications === "function") {
+                    await window.enableExamPilotNotifications();
+                    if (Notification.permission !== "default") {
+                        banner.classList.add("hidden");
+                    }
+                }
+            });
+        }
+    }
+}
+
+loadDashboardStudent().then(maybeShowNotificationOptInBanner);
 maybeOpenUpgradeFromFeatureParameter();
 </script>
     <script src="push-config.js" defer></script>
