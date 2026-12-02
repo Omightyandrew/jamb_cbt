@@ -56,15 +56,15 @@
     .download-hero h1 {
       margin: 0;
       color: #fff;
-      font-size: clamp(2.35rem, 5.5vw, 4.5rem);
-      line-height: 1.04;
+      font-size: clamp(1.75rem, 5.2vw, 4.5rem);
+      line-height: 1.08;
     }
 
     .download-hero__summary {
       max-width: 640px;
-      margin: 20px 0 0;
+      margin: 16px 0 0;
       color: #e0f0e7;
-      font-size: clamp(1.05rem, 2vw, 1.25rem);
+      font-size: clamp(0.98rem, 2vw, 1.25rem);
       line-height: 1.6;
     }
 
@@ -143,8 +143,8 @@
     .download-section__heading h2 {
       margin: 0 0 8px;
       color: #0a302e;
-      font-size: clamp(1.8rem, 4vw, 2.6rem);
-      line-height: 1.15;
+      font-size: clamp(1.4rem, 4vw, 2.6rem);
+      line-height: 1.18;
     }
 
     .download-section__heading p {
@@ -334,9 +334,13 @@
     }
 
     @media (max-width: 760px) {
+      .download-hero {
+        padding: 32px 0;
+      }
+
       .download-hero__grid {
         grid-template-columns: 1fr;
-        gap: 32px;
+        gap: 24px;
       }
 
       .download-hero__copy {
@@ -349,15 +353,27 @@
       }
 
       .download-hero__visual {
-        width: min(74vw, 300px);
+        width: min(68vw, 240px);
+      }
+
+      .download-hero__visual img {
+        max-height: 320px;
       }
 
       .download-gallery {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
+
+      .download-shot__image {
+        height: 290px;
+      }
     }
 
-    @media (max-width: 480px) {
+    @media (max-width: 560px) {
+      .download-section {
+        padding: 30px 0;
+      }
+
       .download-feature-grid,
       .download-gallery,
       .download-steps {
@@ -366,10 +382,15 @@
 
       .download-feature {
         min-height: 0;
+        padding: 18px;
+      }
+
+      .download-step {
+        padding: 18px;
       }
 
       .download-shot__image {
-        height: 420px;
+        height: 280px;
       }
 
       .download-button {
