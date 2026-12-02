@@ -106,6 +106,35 @@
       </div>
     </section>
 
+        <section class="seo-section" aria-labelledby="hub-faq-heading">
+      <div class="seo-container">
+        <div class="seo-section__heading">
+          <h2 id="hub-faq-heading">Frequently Asked Questions About JAMB</h2>
+          <p>Quick answers on UTME structure, subject planning, and official verification.</p>
+        </div>
+        <div class="seo-question-list">
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">How many subjects and questions are in the JAMB UTME?</summary>
+              <p style="margin-top:10px;">Every UTME candidate sits four subjects: compulsory Use of English (60 questions) plus three course-specific electives (40 questions each), making 180 multiple-choice questions answered in 120 minutes.</p>
+            </details>
+          </article>
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">How should I use ExamPilot's JAMB hub pages together?</summary>
+              <p style="margin-top:10px;">Start with the Brochure and Subject Combinations to confirm your four subjects, map topics using the Syllabus, build accuracy with Practice Questions and Past Questions, and test timing in CBT mode.</p>
+            </details>
+          </article>
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">Where should I verify official JAMB rules and course requirements?</summary>
+              <p style="margin-top:10px;">Always verify current UTME policies, subject combinations, and institutional special considerations directly on JAMB's official IBASS portal (ibass.jamb.gov.ng) and jamb.gov.ng.</p>
+            </details>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="seo-section">
       <div class="seo-container">
         <div class="seo-band">
@@ -143,6 +172,37 @@
         { label: "Home", href: "/" },
         { label: "JAMB", href: "/jamb/" }
       ]));
+    
+      seo.addStructuredData({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              "mainEntity": [
+                      {
+                              "@type": "Question",
+                              "name": "How many subjects and questions are in the JAMB UTME?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Every UTME candidate sits four subjects: compulsory Use of English (60 questions) plus three course-specific electives (40 questions each), making 180 multiple-choice questions answered in 120 minutes."
+                              }
+                      },
+                      {
+                              "@type": "Question",
+                              "name": "How should I use ExamPilot's JAMB hub pages together?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Start with the Brochure and Subject Combinations to confirm your four subjects, map topics using the Syllabus, build accuracy with Practice Questions and Past Questions, and test timing in CBT mode."
+                              }
+                      },
+                      {
+                              "@type": "Question",
+                              "name": "Where should I verify official JAMB rules and course requirements?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Always verify current UTME policies, subject combinations, and institutional special considerations directly on JAMB's official IBASS portal (ibass.jamb.gov.ng) and jamb.gov.ng."
+                              }
+                      }
+              ]
+      });
     }());
   </script>
 </body>
