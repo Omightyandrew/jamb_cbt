@@ -1,5 +1,14 @@
 {
   "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
     "supabase": "^2.118.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/network": "^8.0.1",
+    "@capacitor/push-notifications": "^8.1.3"
   }
 }

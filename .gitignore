@@ -7,6 +7,7 @@ package-lock.json
 .env.*
 *.pem
 *.key
+*firebase-adminsdk*.json
 
 # Tests
 *.test.js
@@ -27,3 +28,15 @@ desktop-cbt-check.png
 *_allocation.json
 *_hierarchy.json
 waec_*.json
+
+# Capacitor & Android build artifacts
+www/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/local.properties
+android/.idea/
+android/captures/
+*.jks
+*.keystore

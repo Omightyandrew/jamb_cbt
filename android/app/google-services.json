@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "820026764358",
+    "project_id": "exampilot-android",
+    "storage_bucket": "exampilot-android.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:820026764358:android:a721fc1616b9f1cd556e47",
+        "android_client_info": {
+          "package_name": "ng.com.exampilot.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC3cMosGjZLYSVFoBiQVKJ5FOuvFmvWQSc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

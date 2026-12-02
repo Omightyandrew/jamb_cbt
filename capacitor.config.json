@@ -1,0 +1,13 @@
+{
+  "appId": "ng.com.exampilot.app",
+  "appName": "ExamPilot",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
+  }
+}

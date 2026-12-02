@@ -3435,7 +3435,14 @@ function dismissNotificationOptInBanner() {
 
 function maybeShowNotificationOptInBanner() {
     const banner = document.getElementById("notificationOptInBanner");
-    if (!banner || !supportsDashboardNotifications()) {
+    const isNativeApp = Boolean(
+        (window.ExamPilotPush && typeof window.ExamPilotPush.isNative === "function" && window.ExamPilotPush.isNative()) ||
+        (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform())
+    );
+    if (!banner || isNativeApp || !supportsDashboardNotifications()) {
+        if (banner) {
+            banner.classList.add("hidden");
+        }
         return;
     }
     if (Notification.permission !== "default") {
