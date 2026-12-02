@@ -125,14 +125,69 @@
       </div>
     </section>
 
+    <section class="seo-section" aria-labelledby="waec-vs-neco-heading">
+      <div class="seo-container">
+        <div class="seo-section__heading">
+          <h2 id="waec-vs-neco-heading">Key Differences Between WAEC and NECO</h2>
+          <p>Prepare smartly by understanding where the two SSCE boards overlap and where they differ.</p>
+        </div>
+        <div class="seo-card-grid">
+          <article class="seo-content-card">
+            <h3>Distinct Timetables &amp; Question Styles</h3>
+            <p>WAEC and NECO publish separate examination timetables and independent question papers. Practising past questions from the exact board you are sitting helps you adapt to its phrasing and marking depth.</p>
+          </article>
+          <article class="seo-content-card">
+            <h3>School vs. Private Candidate Windows</h3>
+            <p>Both boards offer school-based and private-candidate sittings, but registration deadlines, biometric schedules, and centre allocation rules are managed separately by each council.</p>
+          </article>
+          <article class="seo-content-card">
+            <h3>Practical vs. Alternative to Practical</h3>
+            <p>School candidates generally sit hands-on laboratory practicals (Paper 3), whereas private candidates often sit Alternative to Practical papers—practising both experimental procedures and data interpretation covers you either way.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="seo-section" aria-labelledby="prep-faq-heading">
+      <div class="seo-container">
+        <div class="seo-section__heading">
+          <h2 id="prep-faq-heading">Frequently Asked Questions</h2>
+          <p>Common questions from candidates preparing for SSCE papers.</p>
+        </div>
+        <div class="seo-question-list">
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">Are WAEC and NECO examination papers identical?</summary>
+              <p style="margin-top:10px;">No. While both assess the Nigerian senior secondary curriculum and use the A1–F9 grading scale, WAEC and NECO set separate papers, follow separate timetables, and may organize specific subject topics or practical formats differently.</p>
+            </details>
+          </article>
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">How are marks awarded in Paper 2 Essay questions?</summary>
+              <p style="margin-top:10px;">Examiners award method and presentation marks for clear definitions, balanced chemical or mathematical steps, labelled diagrams, and direct answers to command words such as "state", "explain", and "calculate".</p>
+            </details>
+          </article>
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">Can I prepare for WAEC, NECO, and NABTEB using one study plan?</summary>
+              <p style="margin-top:10px;">Yes, provided you anchor your core English, Mathematics, and science/commercial revision around shared curriculum concepts while checking the specific syllabus and past-paper style of each board you sit.</p>
+            </details>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="seo-section" aria-labelledby="official-resources-heading">
       <div class="seo-container">
         <div class="seo-band">
           <h2 id="official-resources-heading">Explore Dedicated Portal Resources</h2>
           <p>Access structured breakdowns, subject lists, and preparation guidelines across all major Nigerian examination bodies on ExamPilot.</p>
           <div class="seo-actions">
-            <a class="seo-cta seo-cta--primary" href="/waec/">WAEC Examination Portal</a>
-            <a class="seo-cta seo-cta--secondary" href="/neco/">NECO Examination Portal</a>
+            <a class="seo-cta seo-cta--primary" href="/waec/">WAEC Hub</a>
+            <a class="seo-cta seo-cta--secondary" href="/neco/">NECO Hub</a>
+            <a class="seo-cta seo-cta--secondary" href="/nabteb/">NABTEB Hub</a>
+            <a class="seo-cta seo-cta--secondary" href="/waec-neco-nabteb-registration-guide/">Registration Guide</a>
+            <a class="seo-cta seo-cta--secondary" href="/how-to-check-waec-neco-jamb-results/">Results Guide</a>
           </div>
         </div>
       </div>
@@ -196,6 +251,37 @@
           "@id": "https://exampilot.com.ng/#organization"
         },
         "inLanguage": "en-NG"
+      });
+    
+      seo.addStructuredData({
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              "mainEntity": [
+                      {
+                              "@type": "Question",
+                              "name": "Are WAEC and NECO examination papers identical?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "No. While both assess the Nigerian senior secondary curriculum and use the A1–F9 grading scale, WAEC and NECO set separate papers, follow separate timetables, and may organize specific subject topics or practical formats differently."
+                              }
+                      },
+                      {
+                              "@type": "Question",
+                              "name": "How are marks awarded in Paper 2 Essay questions?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Examiners award method and presentation marks for clear definitions, balanced chemical or mathematical steps, labelled diagrams, and direct answers to command words such as \"state\", \"explain\", and \"calculate\"."
+                              }
+                      },
+                      {
+                              "@type": "Question",
+                              "name": "Can I prepare for WAEC, NECO, and NABTEB using one study plan?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Yes, provided you anchor your core English, Mathematics, and science/commercial revision around shared curriculum concepts while checking the specific syllabus and past-paper style of each board you sit."
+                              }
+                      }
+              ]
       });
     }());
   </script>

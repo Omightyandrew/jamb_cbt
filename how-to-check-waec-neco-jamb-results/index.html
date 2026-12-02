@@ -141,6 +141,62 @@
     </section>
 
     <!-- Time-sensitive notice -->
+    <!-- 4. NABTEB Result Checking -->
+    <section class="seo-section" aria-labelledby="nabteb-results-heading">
+      <div class="seo-container">
+        <div class="seo-section__heading">
+          <h2 id="nabteb-results-heading">4. How to Check NABTEB (NBC/NTC) Results</h2>
+          <p>NABTEB results are published on the official NABTEB eWorld portal with an optional SMS format.</p>
+        </div>
+        <div class="seo-card-grid">
+          <article class="seo-content-card">
+            <h3>Online via NABTEB eWorld Portal</h3>
+            <p>Visit the official <a href="https://eworld.nabteb.gov.ng" target="_blank" rel="noopener noreferrer">NABTEB eWorld Portal (eworld.nabteb.gov.ng)</a>. Enter your Candidate Identification Number, select your Examination Type (May/June or Nov/Dec) and Examination Year, then enter your Card Serial Number and 12-digit PIN to view your result.</p>
+          </article>
+          <article class="seo-content-card">
+            <h3>NABTEB SMS Checking Option</h3>
+            <p>Where SMS checking is active, format your message as <code>NABTEB*ExamNo*PIN*ExamType*ExamYear</code> (without spaces) and send to <code>32327</code>. Verify active SMS availability on the eWorld portal.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Visible FAQs matching FAQPage JSON-LD -->
+    <section class="seo-section" aria-labelledby="results-faq-heading">
+      <div class="seo-container">
+        <div class="seo-section__heading">
+          <h2 id="results-faq-heading">Frequently Asked Questions</h2>
+          <p>Quick answers for checking WAEC, NECO, NABTEB, and JAMB results safely.</p>
+        </div>
+        <div class="seo-question-list">
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">What is the official SMS command to check JAMB UTME results?</summary>
+              <p style="margin-top:10px;">Send UTMERESULT via SMS to 55019 or 66019 from the phone number linked to your JAMB profile during registration, ensuring you have sufficient main airtime balance for the network SMS charge.</p>
+            </details>
+          </article>
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">Where do I check my NECO result online?</summary>
+              <p style="margin-top:10px;">NECO results are checked on the official NECO Results Portal at https://results.neco.gov.ng using your Examination Year, Exam Type, Registration Number, and NECO Result Token.</p>
+            </details>
+          </article>
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">What is the exact SMS format for checking WAEC results?</summary>
+              <p style="margin-top:10px;">Send WAEC*ExamNo*PIN*ExamYear to 32327 from a supported Nigerian mobile line, or check online at https://www.waecdirect.org using your Examination Number, Year, Type, PIN, and Serial Number.</p>
+            </details>
+          </article>
+          <article class="seo-content-card">
+            <details>
+              <summary style="cursor:pointer;font-weight:800;color:var(--seo-dark-green);">How do I check my NABTEB NBC or NTC result online?</summary>
+              <p style="margin-top:10px;">Visit the official NABTEB eWorld portal at https://eworld.nabteb.gov.ng, enter your Candidate Identification Number, Examination Type, Examination Year, Card Serial Number, and 12-digit PIN, and submit.</p>
+            </details>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <section class="seo-section">
       <div class="seo-container">
         <div class="seo-band" style="background:#fff; border:1px solid #dce8e0;">
@@ -159,7 +215,10 @@
           <p>After verifying your results, stay ahead on admission procedures or continue building subject mastery with ExamPilot's CBT simulator and syllabus resources.</p>
           <div class="seo-actions">
             <a class="seo-cta seo-cta--primary" href="/student.html">Start Practising Free</a>
-            <a class="seo-cta seo-cta--secondary" href="/understanding-jamb-caps-admission-guide/">Check JAMB CAPS Guide</a>
+            <a class="seo-cta seo-cta--secondary" href="/waec/">WAEC Hub</a>
+            <a class="seo-cta seo-cta--secondary" href="/neco/">NECO Hub</a>
+            <a class="seo-cta seo-cta--secondary" href="/nabteb/">NABTEB Hub</a>
+            <a class="seo-cta seo-cta--secondary" href="/waec-neco-nabteb-registration-guide/">Registration Guide</a>
           </div>
         </div>
       </div>
@@ -212,34 +271,42 @@
         "inLanguage": "en-NG"
       });
       seo.addStructuredData({
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "What is the official SMS command to check JAMB UTME results?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Send UTMERESULT via SMS to 55019 or 66019 from the phone number linked to your JAMB profile during registration, ensuring you have at least ₦50 in main airtime balance."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Where do I check my NECO result online?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "NECO results are checked exclusively on the official NECO Results Portal at https://results.neco.gov.ng using your Examination Year, Exam Type, Registration Number, and NECO Result Token."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What is the exact SMS format for checking WAEC results?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Send WAEC*ExamNo*PIN*ExamYear to 32327. According to WAEC's documented SMS instructions, this shortcode supports MTN, Celtel, and Glo lines."
-            }
-          }
-        ]
+              "@context": "https://schema.org",
+              "@type": "FAQPage",
+              "mainEntity": [
+                      {
+                              "@type": "Question",
+                              "name": "What is the official SMS command to check JAMB UTME results?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Send UTMERESULT via SMS to 55019 or 66019 from the phone number linked to your JAMB profile during registration, ensuring you have sufficient main airtime balance for the network SMS charge."
+                              }
+                      },
+                      {
+                              "@type": "Question",
+                              "name": "Where do I check my NECO result online?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "NECO results are checked on the official NECO Results Portal at https://results.neco.gov.ng using your Examination Year, Exam Type, Registration Number, and NECO Result Token."
+                              }
+                      },
+                      {
+                              "@type": "Question",
+                              "name": "What is the exact SMS format for checking WAEC results?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Send WAEC*ExamNo*PIN*ExamYear to 32327 from a supported Nigerian mobile line, or check online at https://www.waecdirect.org using your Examination Number, Year, Type, PIN, and Serial Number."
+                              }
+                      },
+                      {
+                              "@type": "Question",
+                              "name": "How do I check my NABTEB NBC or NTC result online?",
+                              "acceptedAnswer": {
+                                      "@type": "Answer",
+                                      "text": "Visit the official NABTEB eWorld portal at https://eworld.nabteb.gov.ng, enter your Candidate Identification Number, Examination Type, Examination Year, Card Serial Number, and 12-digit PIN, and submit."
+                              }
+                      }
+              ]
       });
     }());
   </script>
