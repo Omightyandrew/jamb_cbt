@@ -47,11 +47,53 @@
       premium_plan_days: null,
       requires_profile_code: false,
     },
+    {
+      slug: "airtime-mtn",
+      name: "MTN Airtime VTU",
+      description: "Instant MTN Nigeria airtime top-up delivered directly to your phone number.",
+      category: "airtime",
+      premium_plan_days: null,
+      requires_profile_code: false,
+      min_naira: 5,
+      max_naira: 200000,
+    },
+    {
+      slug: "airtime-airtel",
+      name: "Airtel Airtime VTU",
+      description: "Instant Airtel Nigeria airtime top-up delivered directly to your phone number.",
+      category: "airtime",
+      premium_plan_days: null,
+      requires_profile_code: false,
+      min_naira: 50,
+      max_naira: 50000,
+    },
+    {
+      slug: "airtime-glo",
+      name: "Glo Airtime VTU",
+      description: "Instant Glo Nigeria airtime top-up delivered directly to your phone number.",
+      category: "airtime",
+      premium_plan_days: null,
+      requires_profile_code: false,
+      min_naira: 10,
+      max_naira: 100000,
+    },
+    {
+      slug: "airtime-9mobile",
+      name: "9mobile Airtime VTU",
+      description: "Instant 9mobile Nigeria airtime top-up delivered directly to your phone number.",
+      category: "airtime",
+      premium_plan_days: null,
+      requires_profile_code: false,
+      min_naira: 5,
+      max_naira: 50000,
+    },
   ];
 
   let activeTab = "education";
   let storeSettings = null;
   let activeProductsBySlug = new Map();
+  let airtimePricingBySlug = new Map();
+  let airtimePricingLoadFailed = false;
   let studentOrders = [];
   let studentAuthEmail = "";
   let storeLoaded = false;
@@ -247,18 +289,44 @@
           .order("sort_order", { ascending: true }),
         client
           .from("exam_store_orders")
-          .select("id, order_reference, product_name_snapshot, product_amount_kobo, delivery_email, payment_status, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
+          .select("id, order_reference, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_status, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
           .order("created_at", { ascending: false })
           .limit(20),
       ]);
 
       storeSettings = settingsRes.data || null;
       activeProductsBySlug = new Map();
+      airtimePricingBySlug = new Map();
+      airtimePricingLoadFailed = false;
+      let hasActiveAirtime = false;
       if (Array.isArray(productsRes.data)) {
         for (const p of productsRes.data) {
           activeProductsBySlug.set(p.slug, p);
+          if (p.category === "airtime" && p.is_active === true) {
+            hasActiveAirtime = true;
+          }
         }
       }
+
+      if (hasActiveAirtime) {
+        try {
+          const { data: pricingData, error: pricingErr } = await client.functions.invoke("store-create-order", {
+            body: { action: "get_airtime_pricing" },
+          });
+          if (pricingErr || !pricingData?.success || !Array.isArray(pricingData.pricing)) {
+            airtimePricingLoadFailed = true;
+          } else {
+            for (const item of pricingData.pricing) {
+              if (item && item.slug) {
+                airtimePricingBySlug.set(item.slug, item);
+              }
+            }
+          }
+        } catch (_) {
+          airtimePricingLoadFailed = true;
+        }
+      }
+
       studentOrders = Array.isArray(ordersRes.data) ? ordersRes.data : [];
       storeLoaded = true;
       renderServicesPanel({});
@@ -268,6 +336,26 @@
     }
   }
 
+  function computeAirtimeBreakdownKobo(faceValueKobo, pricingCfg) {
+    if (!pricingCfg || !Number.isInteger(faceValueKobo) || faceValueKobo <= 0) {
+      return null;
+    }
+    const markupType = pricingCfg.markup_type === "percent" ? "percent" : "fixed";
+    const markupValue = Number(pricingCfg.markup_value ?? 0);
+    if (!Number.isFinite(markupValue) || markupValue < 0) return null;
+    const markupKobo =
+      markupType === "percent"
+        ? Math.round((faceValueKobo * markupValue) / 100)
+        : Math.round(markupValue);
+    return {
+      faceValueKobo,
+      markupKobo,
+      totalKobo: faceValueKobo + markupKobo,
+      markupType,
+      markupValue,
+    };
+  }
+
   function mergeCatalogSlots() {
     const merged = [];
     const seenSlugs = new Set();
@@ -275,11 +363,27 @@
     for (const slot of STORE_CATALOG_SLOTS) {
       const dbRow = activeProductsBySlug.get(slot.slug);
       seenSlugs.add(slot.slug);
-      if (dbRow && dbRow.is_active === true && Number(dbRow.selling_price_kobo) > 0) {
+      const isAirtime = slot.category === "airtime";
+      const pricing = isAirtime ? airtimePricingBySlug.get(slot.slug) || null : null;
+      const pricingUnavailable = Boolean(
+        isAirtime && dbRow && dbRow.is_active === true && (!pricing || airtimePricingLoadFailed)
+      );
+      const isRowAvailable = isAirtime
+        ? Boolean(dbRow && dbRow.is_active === true && pricing && !airtimePricingLoadFailed)
+        : Boolean(dbRow && dbRow.is_active === true && Number(dbRow.selling_price_kobo) > 0);
+      if (isRowAvailable) {
         merged.push({
           ...slot,
           ...dbRow,
+          ...(isAirtime && pricing
+            ? {
+                min_naira: Math.round(Number(pricing.min_amount_kobo) / 100),
+                max_naira: Math.round(Number(pricing.max_amount_kobo) / 100),
+                airtime_pricing: pricing,
+              }
+            : {}),
           available: true,
+          pricingUnavailable: false,
         });
       } else {
         merged.push({
@@ -289,16 +393,30 @@
           description: dbRow?.description || slot.description,
           selling_price_kobo: null,
           available: false,
+          pricingUnavailable,
         });
       }
     }
 
     for (const [slug, dbRow] of activeProductsBySlug.entries()) {
-      if (!seenSlugs.has(slug) && dbRow.is_active === true && Number(dbRow.selling_price_kobo) > 0) {
+      const isAirtime = dbRow.category === "airtime";
+      const pricing = isAirtime ? airtimePricingBySlug.get(slug) || null : null;
+      const isRowAvailable = isAirtime
+        ? Boolean(dbRow.is_active === true && pricing && !airtimePricingLoadFailed)
+        : dbRow.is_active === true && Number(dbRow.selling_price_kobo) > 0;
+      if (!seenSlugs.has(slug) && isRowAvailable) {
         merged.push({
           ...dbRow,
+          ...(isAirtime && pricing
+            ? {
+                min_naira: Math.round(Number(pricing.min_amount_kobo) / 100),
+                max_naira: Math.round(Number(pricing.max_amount_kobo) / 100),
+                airtime_pricing: pricing,
+              }
+            : {}),
           requires_profile_code: dbRow.category === "jamb_epin" || dbRow.category === "bundle",
           available: true,
+          pricingUnavailable: false,
         });
       }
     }
@@ -308,17 +426,26 @@
 
   function renderProductCard(product, isPaused) {
     const isBundle = product.category === "bundle" && product.premium_plan_days;
+    const isAirtime = product.category === "airtime";
     const isAvailable = product.available && !isPaused;
     const checkoutAllowed = isAvailable && STORE_CHECKOUT_ENABLED;
 
     let priceHtml = "";
     if (product.available) {
-      priceHtml = `<span class="ep-store-price">${escapeHtml(formatKoboToNaira(product.selling_price_kobo))}</span>`;
+      if (isAirtime) {
+        const minN = Number(product.min_naira || 5);
+        const maxN = Number(product.max_naira || 200000);
+        priceHtml = `<span class="ep-store-price">₦${minN.toLocaleString("en-NG")} – ₦${maxN.toLocaleString("en-NG")}</span>`;
+      } else {
+        priceHtml = `<span class="ep-store-price">${escapeHtml(formatKoboToNaira(product.selling_price_kobo))}</span>`;
+      }
     }
 
     let badgeHtml = isAvailable
       ? `<span class="ep-store-badge is-available">Available</span>`
-      : `<span class="ep-store-badge is-unavailable">Temporarily unavailable</span>`;
+      : product.pricingUnavailable
+        ? `<span class="ep-store-badge is-unavailable">Pricing unavailable</span>`
+        : `<span class="ep-store-badge is-unavailable">Temporarily unavailable</span>`;
 
     if (isBundle) {
       badgeHtml += `<span class="ep-store-badge is-bundle">+${Number(product.premium_plan_days)} Days Premium</span>`;
@@ -352,9 +479,34 @@
     `;
   }
 
+  function formatOrderDate(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" });
+  }
+
   function formatStudentOrderStatus(order) {
     const paymentStatus = String(order.payment_status || "").toLowerCase();
     const fulfilmentStatus = String(order.fulfilment_status || "").toLowerCase();
+    const isAirtimeOrder =
+      order.pin_delivery_status === "not_applicable" ||
+      (order.face_value_kobo !== null &&
+        order.face_value_kobo !== undefined &&
+        Number(order.face_value_kobo) > 0);
+
+    if (isAirtimeOrder) {
+      if (paymentStatus === "paid" && fulfilmentStatus === "fulfilled") {
+        return "Successful";
+      }
+      if (
+        paymentStatus === "failed" ||
+        (paymentStatus === "paid" && fulfilmentStatus === "vending_failed")
+      ) {
+        return "Failed";
+      }
+      return "Processing";
+    }
 
     if (paymentStatus === "paid" && fulfilmentStatus === "fulfilled") {
       return 'PIN Ready — Tap "View PIN" to see your code';
@@ -379,7 +531,7 @@
 
   function renderOrdersSection() {
     if (!studentOrders.length) {
-      return `<p class="ep-order-empty">You have not bought any JAMB ePIN or WAEC PIN yet.</p>`;
+      return `<p class="ep-order-empty">You have not made any Exam Store or Airtime purchases yet.</p>`;
     }
 
     return `
@@ -388,7 +540,38 @@
           .map((o) => {
             const isPaid = o.payment_status === "paid";
             const isFulfilled = isPaid && o.fulfilment_status === "fulfilled";
+            const isAirtimeOrder =
+              o.pin_delivery_status === "not_applicable" ||
+              (o.face_value_kobo !== null &&
+                o.face_value_kobo !== undefined &&
+                Number(o.face_value_kobo) > 0);
             const statusLabel = formatStudentOrderStatus(o);
+
+            if (isAirtimeOrder) {
+              const amountPaidKobo =
+                o.total_amount_charged_kobo !== null &&
+                o.total_amount_charged_kobo !== undefined &&
+                Number(o.total_amount_charged_kobo) > 0
+                  ? o.total_amount_charged_kobo
+                  : o.product_amount_kobo;
+              const statusBadgeStyle =
+                statusLabel === "Successful"
+                  ? "color:#006b40;font-weight:700;"
+                  : statusLabel === "Failed"
+                    ? "color:#b91c1c;font-weight:700;"
+                    : "color:#b45309;font-weight:700;";
+
+              return `
+                <div class="ep-order-row" data-airtime-order-ref="${escapeHtml(o.order_reference)}">
+                  <div class="ep-order-meta">
+                    <strong>${escapeHtml(o.product_name_snapshot)}</strong>
+                    <span>Recipient: ${escapeHtml(o.recipient_phone || "—")} · Face Value: ${escapeHtml(formatKoboToNaira(o.face_value_kobo || 0))} · Markup: ${escapeHtml(formatKoboToNaira(o.markup_kobo || 0))} · Paid: ${escapeHtml(formatKoboToNaira(amountPaidKobo))}</span>
+                    <span>Ref: ${escapeHtml(o.order_reference)} · Date: ${escapeHtml(formatOrderDate(o.created_at))}</span>
+                    <span>Status: <span style="${statusBadgeStyle}">${escapeHtml(statusLabel)}</span></span>
+                  </div>
+                </div>
+              `;
+            }
 
             const actionHtml = isFulfilled
               ? `<button type="button" class="ep-store-btn" data-store-view-pin="${escapeHtml(o.id)}">View PIN</button>`
@@ -449,6 +632,7 @@
     const products = mergeCatalogSlots();
     const jambProducts = products.filter((p) => p.category === "jamb_epin" || p.category === "bundle");
     const waecProducts = products.filter((p) => p.category === "waec_pin");
+    const airtimeProducts = products.filter((p) => p.category === "airtime");
 
     let bannersHtml = "";
     if (storeSettings?.announcement_enabled && storeSettings?.announcement_text) {
@@ -516,9 +700,19 @@
           </div>
         </section>
 
-        <section class="ep-orders-card" aria-label="My Orders and PINs">
+        <section class="ep-store-group" aria-label="Airtime Top-Up">
+          <div class="ep-store-group-head">
+            <h3>Airtime Top-Up</h3>
+            <span>Instant VTU recharge for MTN, Airtel, Glo, and 9mobile</span>
+          </div>
+          <div class="ep-store-grid">
+            ${airtimeProducts.map((p) => renderProductCard(p, isPaused)).join("")}
+          </div>
+        </section>
+
+        <section class="ep-orders-card" aria-label="My Orders and Transaction History">
           <div class="ep-orders-head">
-            <h3>My Orders &amp; PINs</h3>
+            <h3>My Orders &amp; Transaction History</h3>
             <button type="button" class="ep-store-btn secondary" id="refreshStoreOrdersBtn">↻ Refresh</button>
           </div>
           ${renderOrdersSection()}
@@ -591,7 +785,18 @@
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   }
 
+  function isValidNigerianPhone(raw) {
+    const cleaned = String(raw || "").trim().replace(/[\s\-()]/g, "");
+    if (!cleaned) return false;
+    return (
+      /^0[789][01]\d{8}$/.test(cleaned) ||
+      /^(?:\+?234)[789][01]\d{8}$/.test(cleaned) ||
+      ["08011111111", "201000000000", "300000000000", "400000000000", "500000000000"].includes(cleaned)
+    );
+  }
+
   function promptCheckoutDetailsInModal(product, defaultEmail) {
+    const isAirtime = product.category === "airtime";
     return new Promise((resolve) => {
       if (
         typeof document === "undefined" ||
@@ -602,6 +807,8 @@
           cancelled: false,
           deliveryEmail: String(defaultEmail || "").trim().toLowerCase(),
           jambProfileCode: "",
+          customerPhone: "",
+          airtimeAmountNaira: null,
         });
         return;
       }
@@ -623,13 +830,27 @@
             </div>
             <form id="storeCheckoutForm" novalidate>
               <div class="ep-checkout-field">
-                <label for="storeCheckoutEmail">Email Address (PIN delivery)</label>
+                <label for="storeCheckoutEmail" id="storeCheckoutEmailLabel">Email Address (PIN delivery)</label>
                 <input type="email" id="storeCheckoutEmail" required autocomplete="email" placeholder="you@example.com" />
-                <span class="ep-checkout-help">Your PIN/ePIN and order details will be sent to this email address.</span>
+                <span class="ep-checkout-help" id="storeCheckoutEmailHelp">Your PIN/ePIN and order details will be sent to this email address.</span>
               </div>
               <div class="ep-checkout-field" id="storeCheckoutProfileWrap" hidden>
                 <label for="storeCheckoutProfileCode">10-Digit JAMB Profile Code</label>
                 <input type="text" id="storeCheckoutProfileCode" inputmode="numeric" maxlength="10" placeholder="e.g. 0123456789" />
+              </div>
+              <div class="ep-checkout-field" id="storeCheckoutPhoneWrap" hidden>
+                <label for="storeCheckoutPhone">Recipient Phone Number</label>
+                <input type="tel" id="storeCheckoutPhone" inputmode="tel" maxlength="16" placeholder="e.g. 08031234567" />
+              </div>
+              <div class="ep-checkout-field" id="storeCheckoutAmountWrap" hidden>
+                <label for="storeCheckoutAirtimeAmount" id="storeCheckoutAmountLabel">Airtime Amount (₦)</label>
+                <input type="number" id="storeCheckoutAirtimeAmount" inputmode="numeric" min="5" step="1" placeholder="e.g. 500" />
+                <div class="ep-checkout-breakdown" id="storeCheckoutBreakdown" hidden>
+                  <div class="ep-checkout-breakdown-row"><span>Face Value</span><strong id="storeBreakdownFace">—</strong></div>
+                  <div class="ep-checkout-breakdown-row"><span>Service Markup</span><strong id="storeBreakdownMarkup">—</strong></div>
+                  <div class="ep-checkout-breakdown-row is-total"><span>Total to Pay</span><strong id="storeBreakdownTotal">—</strong></div>
+                </div>
+                <span class="ep-checkout-help" id="storeCheckoutAmountHelp">Enter a whole Naira amount. Server verifies final pricing before payment.</span>
               </div>
               <div id="storeCheckoutModalError" class="ep-checkout-error" hidden></div>
               <div class="ep-checkout-actions">
@@ -643,16 +864,64 @@
       }
 
       const subEl = document.getElementById("storeCheckoutModalSub");
+      const emailLabel = document.getElementById("storeCheckoutEmailLabel");
+      const emailHelp = document.getElementById("storeCheckoutEmailHelp");
       const emailInput = document.getElementById("storeCheckoutEmail");
       const profileWrap = document.getElementById("storeCheckoutProfileWrap");
       const profileInput = document.getElementById("storeCheckoutProfileCode");
+      const phoneWrap = document.getElementById("storeCheckoutPhoneWrap");
+      const phoneInput = document.getElementById("storeCheckoutPhone");
+      const amountWrap = document.getElementById("storeCheckoutAmountWrap");
+      const amountLabel = document.getElementById("storeCheckoutAmountLabel");
+      const amountInput = document.getElementById("storeCheckoutAirtimeAmount");
+      const breakdownEl = document.getElementById("storeCheckoutBreakdown");
+      const faceEl = document.getElementById("storeBreakdownFace");
+      const markupEl = document.getElementById("storeBreakdownMarkup");
+      const totalEl = document.getElementById("storeBreakdownTotal");
       const errorEl = document.getElementById("storeCheckoutModalError");
       const form = document.getElementById("storeCheckoutForm");
       const closeBtn = document.getElementById("storeCheckoutCloseBtn");
       const cancelBtn = document.getElementById("storeCheckoutCancelBtn");
 
+      const minN = Number(product.min_naira || 5);
+      const maxN = Number(product.max_naira || 200000);
+
+      const updateAirtimeBreakdown = () => {
+        if (!breakdownEl || !isAirtime) return;
+        breakdownEl.hidden = false;
+        const rawAmt = Number(amountInput?.value || "");
+        if (!Number.isInteger(rawAmt) || rawAmt <= 0 || !product.airtime_pricing) {
+          if (faceEl) faceEl.textContent = "—";
+          if (markupEl) markupEl.textContent = "—";
+          if (totalEl) totalEl.textContent = "—";
+          return;
+        }
+        const b = computeAirtimeBreakdownKobo(rawAmt * 100, product.airtime_pricing);
+        if (!b) return;
+        if (faceEl) faceEl.textContent = formatKoboToNaira(b.faceValueKobo);
+        if (markupEl) {
+          markupEl.textContent =
+            b.markupType === "percent" && b.markupValue > 0
+              ? `${formatKoboToNaira(b.markupKobo)} (${b.markupValue}%)`
+              : formatKoboToNaira(b.markupKobo);
+        }
+        if (totalEl) totalEl.textContent = formatKoboToNaira(b.totalKobo);
+      };
+
       if (subEl) {
-        subEl.textContent = `${product.name} — ${formatKoboToNaira(product.selling_price_kobo)}`;
+        subEl.textContent = isAirtime
+          ? `${product.name} (₦${minN.toLocaleString("en-NG")} – ₦${maxN.toLocaleString("en-NG")})`
+          : `${product.name} — ${formatKoboToNaira(product.selling_price_kobo)}`;
+      }
+      if (emailLabel) {
+        emailLabel.textContent = isAirtime
+          ? "Email Address (Checkout confirmation)"
+          : "Email Address (PIN delivery)";
+      }
+      if (emailHelp) {
+        emailHelp.textContent = isAirtime
+          ? "Used for Paystack checkout confirmation. Your airtime transaction is saved in My Orders & Transaction History."
+          : "Your PIN/ePIN and order details will be sent to this email address.";
       }
       if (emailInput) {
         emailInput.value = String(defaultEmail || "").trim();
@@ -663,6 +932,28 @@
       if (profileInput) {
         profileInput.value = "";
       }
+      if (phoneWrap) {
+        phoneWrap.hidden = !isAirtime;
+      }
+      if (phoneInput) {
+        phoneInput.value = "";
+      }
+      if (amountWrap) {
+        amountWrap.hidden = !isAirtime;
+      }
+      if (amountLabel) {
+        amountLabel.textContent = `Airtime Amount (₦${minN.toLocaleString("en-NG")} – ₦${maxN.toLocaleString("en-NG")})`;
+      }
+      if (amountInput) {
+        amountInput.min = String(minN);
+        amountInput.max = String(maxN);
+        amountInput.value = "";
+        amountInput.oninput = isAirtime ? updateAirtimeBreakdown : null;
+      }
+      if (breakdownEl) {
+        breakdownEl.hidden = !isAirtime;
+      }
+      updateAirtimeBreakdown();
       if (errorEl) {
         errorEl.hidden = true;
         errorEl.textContent = "";
@@ -705,10 +996,33 @@
             return;
           }
         }
+        let customerPhone = "";
+        let airtimeAmountNaira = null;
+        if (isAirtime) {
+          customerPhone = String(phoneInput?.value || "").trim();
+          if (!isValidNigerianPhone(customerPhone)) {
+            if (errorEl) {
+              errorEl.textContent = "Please enter a valid Nigerian mobile phone number (e.g. 08031234567).";
+              errorEl.hidden = false;
+            }
+            return;
+          }
+          const rawAmt = Number(amountInput?.value || "");
+          if (!Number.isInteger(rawAmt) || rawAmt < minN || rawAmt > maxN) {
+            if (errorEl) {
+              errorEl.textContent = `Please enter a whole Naira amount between ₦${minN.toLocaleString("en-NG")} and ₦${maxN.toLocaleString("en-NG")}.`;
+              errorEl.hidden = false;
+            }
+            return;
+          }
+          airtimeAmountNaira = rawAmt;
+        }
         cleanupAndResolve({
           cancelled: false,
           deliveryEmail,
           jambProfileCode,
+          customerPhone,
+          airtimeAmountNaira,
         });
       };
 
@@ -741,7 +1055,16 @@
 
     const product = mergeCatalogSlots().find((p) => p.slug === productSlug && p.available);
     if (!product) {
-      setCheckoutStatus("This product is currently unavailable.", "error");
+      setCheckoutStatus(
+        airtimePricingLoadFailed
+          ? "Airtime pricing is currently unavailable. Please refresh and try again."
+          : "This product is currently unavailable.",
+        "error"
+      );
+      return;
+    }
+    if (product.category === "airtime" && !product.airtime_pricing) {
+      setCheckoutStatus("Airtime pricing is currently unavailable. Please refresh and try again.", "error");
       return;
     }
 
@@ -772,6 +1095,20 @@
       return;
     }
 
+    const isAirtime = product.category === "airtime";
+    const customerPhone = String(checkoutDetails.customerPhone || "").trim();
+    const airtimeAmountNaira = checkoutDetails.airtimeAmountNaira;
+    if (isAirtime) {
+      if (!isValidNigerianPhone(customerPhone)) {
+        setCheckoutStatus("Please enter a valid Nigerian mobile phone number.", "error");
+        return;
+      }
+      if (!Number.isInteger(airtimeAmountNaira) || airtimeAmountNaira <= 0) {
+        setCheckoutStatus("Please enter a valid whole Naira airtime amount.", "error");
+        return;
+      }
+    }
+
     const buyBtn = document.querySelector?.(`[data-store-buy="${CSS?.escape ? CSS.escape(productSlug) : productSlug}"]`) || null;
     const prevLabel = buyBtn ? buyBtn.textContent : "Buy Now";
     checkoutInFlight = true;
@@ -788,6 +1125,7 @@
           quantity: 1,
           delivery_email: deliveryEmail,
           ...(jambProfileCode ? { jamb_profile_code: jambProfileCode } : {}),
+          ...(isAirtime ? { customer_phone: customerPhone, airtime_amount_naira: airtimeAmountNaira } : {}),
         },
       });
 
@@ -829,7 +1167,12 @@
           if (verifyStarted) return;
           verifyStarted = true;
           const verifiedRef = String(transaction?.reference || orderData.order_reference || "").trim();
-          setCheckoutStatus("Payment received. Verifying and preparing your PIN...", "info");
+          setCheckoutStatus(
+            isAirtime
+              ? "Payment received. Delivering your airtime top-up..."
+              : "Payment received. Verifying and preparing your PIN...",
+            "info"
+          );
 
           try {
             const { data: verifyData, error: verifyErr } = await client.functions.invoke("store-verify-and-fulfill", {
@@ -849,12 +1192,16 @@
 
             if (verifyData.fulfilment_status === "fulfilled") {
               setCheckoutStatus(
-                `Payment confirmed for ${orderData.order_reference}. Tap "View PIN" in My Orders & PINs below.`,
+                isAirtime
+                  ? `Airtime top-up Successful for ${orderData.order_reference}. Recorded in My Orders & Transaction History below.`
+                  : `Payment confirmed for ${orderData.order_reference}. Tap "View PIN" in My Orders & PINs below.`,
                 "success"
               );
             } else {
               setCheckoutStatus(
-                `Payment confirmed for ${orderData.order_reference} — Preparing your PIN. Refresh My Orders & PINs shortly.`,
+                isAirtime
+                  ? `Payment received for ${orderData.order_reference} — Processing your airtime top-up. Refresh My Orders & Transaction History shortly.`
+                  : `Payment confirmed for ${orderData.order_reference} — Preparing your PIN. Refresh My Orders & PINs shortly.`,
                 "info"
               );
             }

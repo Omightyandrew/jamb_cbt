@@ -244,6 +244,27 @@
     if (threshEl) threshEl.value = koboToInputNaira(adm.low_balance_threshold_kobo || 0);
   }
 
+  function isAirtimeProduct(p) {
+    if (!p) return false;
+    const cat = String(p.category || "").trim().toLowerCase();
+    if (cat === "airtime") return true;
+    const slug = String(p.slug || "").trim().toLowerCase();
+    if (slug.startsWith("airtime-")) return true;
+    const sid = String(p.admin_config?.vtpass_service_id || "").trim().toLowerCase();
+    if (["mtn", "airtel", "glo", "etisalat"].includes(sid)) return true;
+    const name = String(p.name || "").trim().toLowerCase();
+    return name.includes("airtime");
+  }
+
+  function defaultAirtimeBoundsNaira(p) {
+    const sid = String(p?.admin_config?.vtpass_service_id || "").trim().toLowerCase();
+    const slug = String(p?.slug || "").trim().toLowerCase();
+    if (sid === "airtel" || slug.includes("airtel")) return { min: 50, max: 50000 };
+    if (sid === "glo" || slug.includes("glo")) return { min: 10, max: 100000 };
+    if (sid === "etisalat" || slug.includes("9mobile")) return { min: 5, max: 50000 };
+    return { min: 5, max: 200000 };
+  }
+
   function renderProductsTable() {
     const tbody = document.getElementById("storeProductsBody");
     if (!tbody) return;
@@ -259,7 +280,61 @@
     tbody.innerHTML = storeState.products
       .map((p) => {
         const cfg = p.admin_config || {};
+        const isAirtime = isAirtimeProduct(p);
         const durationLabel = p.premium_plan_days ? `${p.premium_plan_days} days` : "None";
+
+        if (isAirtime) {
+          const markupType = cfg.markup_type === "percent" ? "percent" : "fixed";
+          const rawMarkupVal = Number(cfg.markup_value || 0);
+          const displayMarkupVal =
+            markupType === "percent" ? rawMarkupVal : Math.round(rawMarkupVal) / 100;
+          const defaults = defaultAirtimeBoundsNaira(p);
+          const minNaira =
+            Number(cfg.min_amount_kobo) > 0
+              ? Math.round(Number(cfg.min_amount_kobo) / 100)
+              : defaults.min;
+          const maxNaira =
+            Number(cfg.max_amount_kobo) > 0
+              ? Math.round(Number(cfg.max_amount_kobo) / 100)
+              : defaults.max;
+          return `
+            <tr data-product-row="${escapeHtml(p.id)}" data-product-category="airtime">
+              <td>
+                <strong>${escapeHtml(p.name)}</strong>
+                <div style="font-size:11px;color:#637169;">${escapeHtml(p.slug)} · Flexible Airtime VTU</div>
+              </td>
+              <td>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  <select class="store-inp-markup-type" style="width:76px;">
+                    <option value="fixed" ${markupType === "fixed" ? "selected" : ""}>₦ Fixed</option>
+                    <option value="percent" ${markupType === "percent" ? "selected" : ""}>% Pct</option>
+                  </select>
+                  <input type="number" min="0" step="0.01" class="store-inp-markup-val" value="${escapeHtml(String(displayMarkupVal))}" style="width:72px;">
+                </div>
+              </td>
+              <td>
+                <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                  <label style="font-size:10px;color:#475569;margin:0;">Min ₦ <input type="number" min="1" step="1" class="store-inp-min-naira" value="${escapeHtml(String(minNaira))}" style="width:74px;"></label>
+                  <label style="font-size:10px;color:#475569;margin:0;">Max ₦ <input type="number" min="1" step="1" class="store-inp-max-naira" value="${escapeHtml(String(maxNaira))}" style="width:88px;"></label>
+                </div>
+                <div style="font-size:10px;color:#637169;margin-top:2px;">Actual VTpass deduction recorded per order</div>
+              </td>
+              <td><input type="text" class="store-inp-sid" placeholder="e.g. mtn" value="${escapeHtml(cfg.vtpass_service_id || "")}" style="width:95px;"></td>
+              <td><input type="text" class="store-inp-vid" placeholder="N/A (Airtime)" value="" disabled style="width:115px;background:#f1f5f9;"></td>
+              <td>
+                <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:600;">
+                  <input type="checkbox" class="store-inp-active" ${p.is_active ? "checked" : ""} style="width:auto;">
+                  <span class="payment-badge ${p.is_active ? "active" : "pending"}">${p.is_active ? "On Sale" : "Paused"}</span>
+                </label>
+              </td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="payment-action" data-toggle-product-active="${escapeHtml(p.id)}" data-next-active="${p.is_active ? "false" : "true"}" style="background:${p.is_active ? "#b45309" : "#008751"}!important;">${p.is_active ? "Pause Sales" : "Resume Sales"}</button>
+                <button type="button" class="payment-action" data-save-product="${escapeHtml(p.id)}">Save Changes</button>
+              </td>
+            </tr>
+          `;
+        }
+
         return `
           <tr data-product-row="${escapeHtml(p.id)}">
             <td>
@@ -429,20 +504,41 @@
             : canRecoverEmail
               ? `<button type="button" class="payment-action" data-recover-email="${escapeHtml(o.id)}">Check Email Status</button>`
               : "—";
+        const isAirtimeOrder =
+          o.pin_delivery_status === "not_applicable" ||
+          (o.face_value_kobo !== null && o.face_value_kobo !== undefined && Number(o.face_value_kobo) > 0);
+        const deliveryLine = isAirtimeOrder
+          ? `<div>In-Dashboard History</div>`
+          : `<div>PIN: ${escapeHtml(o.pin_delivery_status)}</div>`;
+        const emailBadgeHtml = isAirtimeOrder
+          ? `<div style="margin-top:4px;"><span class="payment-badge">Email: N/A</span></div>`
+          : `<div style="margin-top:4px;"><span class="payment-badge ${emailBadgeClass}">Email: ${escapeHtml(emailStatusLabel)}</span></div>`;
+        const phoneLine = o.customer_phone
+          ? `<div style="font-size:10px;color:#334155;">Phone: ${escapeHtml(o.customer_phone)}</div>`
+          : "";
+        const faceMarkupLine = isAirtimeOrder
+          ? `<div style="font-size:10px;color:#637169;">Face: ${escapeHtml(formatKobo(o.face_value_kobo || 0))} · Markup: ${escapeHtml(formatKobo(o.markup_kobo || 0))}</div>`
+          : "";
+        const costProfitLine =
+          o.payment_status === "paid" && o.provider_cost_kobo !== null && o.provider_cost_kobo !== undefined
+            ? `<div style="font-size:10px;color:#0f172a;">VTpass Cost: ${escapeHtml(formatKobo(o.provider_cost_kobo))} · Profit: ${escapeHtml(formatKobo(Number(o.product_amount_kobo || 0) - Number(o.provider_cost_kobo || 0)))}</div>`
+            : "";
+
         return `
           <tr>
             <td><strong>${escapeHtml(o.order_reference)}</strong><div style="font-size:10px;color:#637169;">${escapeHtml(o.created_at)}</div></td>
             <td>
               ${escapeHtml(o.product_name_snapshot)}
+              ${phoneLine}
               <div style="font-size:10px;color:#637169;">User: ${escapeHtml(o.user_id)}</div>
               <div style="font-size:10px;color:#334155;">Email: ${escapeHtml(o.delivery_email || "Account email (legacy)")}</div>
             </td>
-            <td>${escapeHtml(formatKobo(o.product_amount_kobo))}<div style="font-size:10px;color:#637169;">Fee: ${escapeHtml(formatKobo(o.customer_paystack_fee_kobo))}</div></td>
+            <td>${escapeHtml(formatKobo(o.product_amount_kobo))}${faceMarkupLine}<div style="font-size:10px;color:#637169;">Fee: ${escapeHtml(formatKobo(o.customer_paystack_fee_kobo))}</div>${costProfitLine}</td>
             <td><span class="payment-badge ${escapeHtml(o.payment_status)}">Pay: ${escapeHtml(o.payment_status)}</span></td>
             <td><span class="payment-badge ${fulfilmentBadgeClass}">Fulfil: ${escapeHtml(o.fulfilment_status)}</span></td>
             <td>
-              <div>PIN: ${escapeHtml(o.pin_delivery_status)}</div>
-              <div style="margin-top:4px;"><span class="payment-badge ${emailBadgeClass}">Email: ${escapeHtml(emailStatusLabel)}</span></div>
+              ${deliveryLine}
+              ${emailBadgeHtml}
               ${emailErrorHtml}
             </td>
             <td>${actionBtnHtml}</td>
@@ -498,21 +594,23 @@
 
     if (nextActive) {
       const product = storeState.products.find((p) => String(p.id) === String(productId));
-      const savedPriceKobo = Number(product?.selling_price_kobo);
-      const priceInputEl = row?.querySelector(".store-inp-price");
-      const inputPriceKobo = priceInputEl ? inputNairaToKobo(priceInputEl.value) : savedPriceKobo;
+      if (!isAirtimeProduct(product)) {
+        const savedPriceKobo = Number(product?.selling_price_kobo);
+        const priceInputEl = row?.querySelector(".store-inp-price");
+        const inputPriceKobo = priceInputEl ? inputNairaToKobo(priceInputEl.value) : savedPriceKobo;
 
-      if (
-        !Number.isFinite(savedPriceKobo) ||
-        savedPriceKobo <= 0 ||
-        inputPriceKobo === null ||
-        inputPriceKobo <= 0
-      ) {
-        setProductStatusMessage(
-          "Set a Student Price greater than ₦0 and save changes before resuming sales.",
-          true
-        );
-        return;
+        if (
+          !Number.isFinite(savedPriceKobo) ||
+          savedPriceKobo <= 0 ||
+          inputPriceKobo === null ||
+          inputPriceKobo <= 0
+        ) {
+          setProductStatusMessage(
+            "Set a Student Price greater than ₦0 and save changes before resuming sales.",
+            true
+          );
+          return;
+        }
       }
     }
 
@@ -551,15 +649,59 @@
     const saveBtn = row.querySelector("[data-save-product]");
     const prevLabel = saveBtn ? saveBtn.textContent : "Save Changes";
 
-    const sellingPriceKobo = inputNairaToKobo(row.querySelector(".store-inp-price")?.value);
-    const providerCostKobo = inputNairaToKobo(row.querySelector(".store-inp-cost")?.value);
+    const product = storeState.products.find((p) => String(p.id) === String(productId));
+    const isAirtime = row.getAttribute("data-product-category") === "airtime" || isAirtimeProduct(product);
     const vtpassServiceId = String(row.querySelector(".store-inp-sid")?.value || "").trim() || null;
-    const vtpassVariationCode = String(row.querySelector(".store-inp-vid")?.value || "").trim() || null;
     const isActive = Boolean(row.querySelector(".store-inp-active")?.checked);
 
-    if (sellingPriceKobo === null || providerCostKobo === null) {
-      setProductStatusMessage("Please enter valid amounts (₦0 or higher) for Student Price and VTpass Cost.", true);
-      return;
+    let updatePayload;
+    if (isAirtime) {
+      const markupType = row.querySelector(".store-inp-markup-type")?.value === "percent" ? "percent" : "fixed";
+      const rawMarkup = Number(row.querySelector(".store-inp-markup-val")?.value ?? 0);
+      if (!Number.isFinite(rawMarkup) || rawMarkup < 0) {
+        setProductStatusMessage("Please enter a valid markup value (0 or higher).", true);
+        return;
+      }
+      const minNaira = Number(row.querySelector(".store-inp-min-naira")?.value ?? "");
+      const maxNaira = Number(row.querySelector(".store-inp-max-naira")?.value ?? "");
+      if (!Number.isInteger(minNaira) || minNaira < 1 || !Number.isInteger(maxNaira) || maxNaira < 1) {
+        setProductStatusMessage("Minimum and maximum airtime amounts must be positive whole Naira values.", true);
+        return;
+      }
+      if (minNaira > maxNaira) {
+        setProductStatusMessage("Minimum airtime amount cannot exceed maximum airtime amount.", true);
+        return;
+      }
+      const markupValue = markupType === "percent" ? rawMarkup : Math.round(rawMarkup * 100);
+      updatePayload = {
+        action: "update_product",
+        product_id: productId,
+        markup_type: markupType,
+        markup_value: markupValue,
+        min_amount_kobo: minNaira * 100,
+        max_amount_kobo: maxNaira * 100,
+        vtpass_service_id: vtpassServiceId,
+        vtpass_variation_code: null,
+        is_active: isActive,
+      };
+    } else {
+      const sellingPriceKobo = inputNairaToKobo(row.querySelector(".store-inp-price")?.value);
+      const providerCostKobo = inputNairaToKobo(row.querySelector(".store-inp-cost")?.value);
+      const vtpassVariationCode = String(row.querySelector(".store-inp-vid")?.value || "").trim() || null;
+
+      if (sellingPriceKobo === null || providerCostKobo === null) {
+        setProductStatusMessage("Please enter valid amounts (₦0 or higher) for Student Price and VTpass Cost.", true);
+        return;
+      }
+      updatePayload = {
+        action: "update_product",
+        product_id: productId,
+        selling_price_kobo: sellingPriceKobo,
+        provider_cost_kobo: providerCostKobo,
+        vtpass_service_id: vtpassServiceId,
+        vtpass_variation_code: vtpassVariationCode,
+        is_active: isActive,
+      };
     }
 
     if (saveBtn) {
@@ -569,15 +711,7 @@
     setProductStatusMessage("Saving product changes...");
 
     try {
-      await invokeAdminAction({
-        action: "update_product",
-        product_id: productId,
-        selling_price_kobo: sellingPriceKobo,
-        provider_cost_kobo: providerCostKobo,
-        vtpass_service_id: vtpassServiceId,
-        vtpass_variation_code: vtpassVariationCode,
-        is_active: isActive,
-      });
+      await invokeAdminAction(updatePayload);
       await loadExamStoreAdmin();
       setProductStatusMessage("Product pricing and settings saved and recorded in the audit log.");
     } catch (err) {

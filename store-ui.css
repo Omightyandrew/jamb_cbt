@@ -449,3 +449,29 @@
     justify-content: flex-end;
     flex-wrap: wrap;
 }
+
+.ep-checkout-breakdown {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #f8faf9;
+    border: 1px solid #dce5df;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.ep-checkout-breakdown-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #334155;
+}
+
+.ep-checkout-breakdown-row.is-total {
+    padding-top: 6px;
+    border-top: 1px solid #dce5df;
+    font-weight: 800;
+    color: #004f31;
+    font-size: 14px;
+}
