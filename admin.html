@@ -442,6 +442,7 @@ main{margin-left:245px;width:calc(100% - 245px)}
     <button onclick="goAdminSection('reports',this)">⌁ &nbsp; Reports</button>
     <button onclick="goAdminSection('settings',this)">⚙ &nbsp; Settings</button>
     <button onclick="goAdminSection('utme_challenge',this)">🏆 &nbsp; UTME Challenge</button>
+    <button onclick="goAdminSection('exam_store',this)">🛒 &nbsp; Exam Store</button>
   </nav>
 
   <div class="admin-user">
@@ -1975,6 +1976,112 @@ Reports are calculated from your existing Supabase tables.
       <button type="button" class="utme-btn utme-btn-secondary" onclick="window.utmeAdmin.closeModal('utmeImportConfirmModal')">Cancel</button>
       <button type="button" class="utme-btn utme-btn-primary" id="utmeConfirmImportActionBtn" onclick="window.utmeAdmin.executeQuestionImport()">Confirm &amp; Import All</button>
     </div>
+  </div>
+</div>
+
+<!-- ============================================================================
+     EXAM SERVICES STORE MANAGEMENT SECTION
+============================================================================ -->
+<div id="examStoreSection" class="section hidden">
+  <div class="panel-head">
+    <div>
+      <h3>🛒 Exam Services Store</h3>
+      <p>Set student prices, VTpass provider costs, and product availability; monitor VTpass wallet, customer orders, and admin activity.</p>
+    </div>
+    <button class="linkbtn" type="button" onclick="window.examStoreAdmin?.load()">↻ Refresh</button>
+  </div>
+  <p id="examStoreStatusMsg" style="margin:0 0 12px;font-size:12px;font-weight:700;"></p>
+
+  <div class="subscription-summary" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
+    <div><span>VTpass Wallet Balance</span><strong id="storeStatBalance">—</strong><small id="storeStatBalanceWarn">Test (Sandbox) balance</small></div>
+    <div><span>Gross Product Sales</span><strong id="storeStatRevenue">₦0</strong><small id="storeStatOrders">0 fulfilled / 0 paid</small></div>
+    <div><span>VTpass Provider Cost</span><strong id="storeStatCosts">₦0</strong></div>
+    <div><span>Customer-Paid Paystack Fees</span><strong id="storeStatFees">₦0</strong></div>
+    <div><span>Estimated Gross Profit</span><strong id="storeStatProfit">₦0</strong></div>
+  </div>
+
+  <div style="background:#f8faf9;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:18px;">
+    <h4 style="margin:0 0 10px;font-size:14px;">Store Controls &amp; Announcements</h4>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
+      <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="storeCfgPaused" style="width:auto;"> Pause Entire Store (blocks all student purchases)</label>
+      <label style="display:flex;align-items:center;gap:8px;margin:0;"><input type="checkbox" id="storeCfgAnnEnabled" style="width:auto;"> Display Store Announcement Banner</label>
+      <div><label for="storeCfgLowBal" style="margin-top:0;">Low VTpass Wallet Alert Threshold (₦)</label><input type="number" min="0" id="storeCfgLowBal" value="0"></div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-top:10px;">
+      <div><label for="storeCfgPauseMsg">Pause Message</label><input type="text" id="storeCfgPauseMsg" placeholder="Message shown to students while the Store is paused"></div>
+      <div><label for="storeCfgAnnText">Announcement Text</label><input type="text" id="storeCfgAnnText" placeholder="Banner notice shown to students in Services"></div>
+    </div>
+    <button type="button" style="margin-top:12px;" onclick="window.examStoreAdmin?.saveSettings()">Save Store Settings</button>
+  </div>
+
+  <h4 style="margin:0 0 10px;font-size:14px;">Products, Pricing &amp; VTpass Mappings</h4>
+  <p id="examStoreProductStatusMsg" style="margin:0 0 10px;font-size:12px;font-weight:700;"></p>
+  <div class="payment-table-wrap" style="margin-bottom:18px;">
+    <table class="payment-table">
+      <thead>
+        <tr>
+          <th>Product</th>
+          <th>Student Price (₦)</th>
+          <th>VTpass Cost (₦)</th>
+          <th>VTpass Service ID</th>
+          <th>VTpass Variation Code</th>
+          <th>Sales Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="storeProductsBody">
+        <tr><td colspan="7" class="empty-payments">Open Exam Store to load products.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h4 style="margin:0 0 10px;font-size:14px;">Store Orders &amp; Fulfilment</h4>
+  <div class="subscription-toolbar" style="grid-template-columns:2fr 1fr auto;">
+    <input id="storeOrderSearch" type="search" placeholder="Search by order reference (EPSTORE-...), product, or user ID..." oninput="window.examStoreAdmin?.onOrderSearchInput?.()">
+    <select id="storeOrderFilter" onchange="window.examStoreAdmin?.renderOrders()">
+      <option value="">All statuses</option>
+      <option value="pending_attention">Needs Attention (Pending / Failed / Review)</option>
+      <option value="vending_failed">Vending Failed</option>
+      <option value="manual_review">Manual Review</option>
+      <option value="fulfilled">Fulfilled</option>
+      <option value="pending">Pending Payment</option>
+    </select>
+    <button type="button" onclick="window.examStoreAdmin?.load()">Refresh</button>
+  </div>
+  <div class="payment-table-wrap" style="margin-bottom:18px;">
+    <table class="payment-table">
+      <thead>
+        <tr>
+          <th>Order Reference</th>
+          <th>Product</th>
+          <th>Product Price &amp; Fee</th>
+          <th>Paystack Status</th>
+          <th>PIN Delivery</th>
+          <th>Customer Viewed PIN</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="storeOrdersBody">
+        <tr><td colspan="7" class="empty-payments">No store orders loaded.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h4 style="margin:0 0 10px;font-size:14px;">Admin Activity Log (Price, Cost &amp; Status Changes)</h4>
+  <div class="payment-table-wrap">
+    <table class="payment-table">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Action</th>
+          <th>Target Record</th>
+          <th>Changed By (Admin ID)</th>
+        </tr>
+      </thead>
+      <tbody id="storeAuditBody">
+        <tr><td colspan="4" class="empty-payments">No audit logs loaded.</td></tr>
+      </tbody>
+    </table>
   </div>
 </div>
 
@@ -5291,6 +5398,11 @@ function goAdminSection(
         utmeChallenge:
             document.getElementById(
                 "utmeChallengeSection"
+            ),
+
+        examStore:
+            document.getElementById(
+                "examStoreSection"
             )
 
     };
@@ -5435,6 +5547,21 @@ function goAdminSection(
 
         if(typeof loadUtmeChallengeAdmin === "function"){
             loadUtmeChallengeAdmin();
+        }
+
+        return;
+
+    }
+
+    if(section === "exam_store"){
+
+        sections.examStore
+            ?.classList.remove(
+                "hidden"
+            );
+
+        if(window.examStoreAdmin && typeof window.examStoreAdmin.load === "function"){
+            window.examStoreAdmin.load();
         }
 
         return;
@@ -9935,6 +10062,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
+<script src="admin-store.js"></script>
 
 </body>
 </html>

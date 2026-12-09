@@ -1,0 +1,681 @@
+(function () {
+  "use strict";
+
+  let storeState = {
+    products: [],
+    orders: [],
+    searchOrders: null,
+    summary: null,
+    balanceNaira: null,
+    settings: null,
+    adminSettings: null,
+    auditLogs: [],
+    errors: {
+      products: null,
+      orders: null,
+      summary: null,
+      balance: null,
+    },
+  };
+  let orderSearchTimer = null;
+  let orderSearchSeq = 0;
+
+  function getAdminClient() {
+    if (typeof initAdminSupabase === "function") {
+      return initAdminSupabase();
+    }
+    return window.adminSupabaseClient || null;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatKobo(kobo) {
+    const naira = Number(kobo || 0) / 100;
+    return "₦" + naira.toLocaleString("en-NG", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  }
+
+  function koboToInputNaira(kobo) {
+    return String(Math.round(Number(kobo || 0) / 100));
+  }
+
+  function inputNairaToKobo(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return null;
+    return Math.round(num * 100);
+  }
+
+  async function invokeAdminAction(body) {
+    const client = getAdminClient();
+    if (!client) throw new Error("Admin Supabase client unavailable.");
+    const { data, error } = await client.functions.invoke("store-admin-actions", { body });
+    if (error) {
+      let detail = error.message || "Admin action request failed.";
+      try {
+        if (error.context && typeof error.context.text === "function") {
+          const rawText = await error.context.text();
+          if (rawText) {
+            try {
+              const ctx = JSON.parse(rawText);
+              if (ctx?.message) detail = ctx.message;
+              else if (ctx?.error) detail = ctx.error;
+              else detail = rawText;
+            } catch (_) {
+              detail = rawText;
+            }
+          }
+        }
+      } catch (_) {}
+      throw new Error(detail);
+    }
+    if (!data || data.success === false) {
+      throw new Error(data?.message || "Admin action failed.");
+    }
+    return data;
+  }
+
+  function setStatusMessage(msg, isError = false) {
+    const el = document.getElementById("examStoreStatusMsg");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.style.color = isError ? "#b91c1c" : "#006b40";
+  }
+
+  function setProductStatusMessage(msg, isError = false) {
+    setStatusMessage(msg, isError);
+    const el = document.getElementById("examStoreProductStatusMsg");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.style.color = isError ? "#b91c1c" : "#006b40";
+  }
+
+  async function loadExamStoreAdmin() {
+    const client = getAdminClient();
+    if (!client) {
+      storeState.orders = [];
+      storeState.searchOrders = null;
+      storeState.errors.orders = "Admin Supabase client unavailable.";
+      setStatusMessage("Admin Supabase client unavailable.", true);
+      renderOrdersTable();
+      return;
+    }
+
+    const activeSearch = String(document.getElementById("storeOrderSearch")?.value || "").trim();
+    setStatusMessage("Loading Exam Store data...");
+    try {
+      const [
+        productsRes,
+        ordersRes,
+        summaryRes,
+        balanceRes,
+        settingsRes,
+        adminSettingsRes,
+        auditRes,
+      ] = await Promise.allSettled([
+        invokeAdminAction({ action: "list_products" }),
+        invokeAdminAction({
+          action: "list_orders",
+          limit: 100,
+          ...(activeSearch ? { search: activeSearch } : {}),
+        }),
+        invokeAdminAction({ action: "sales_summary" }),
+        invokeAdminAction({ action: "get_balance" }),
+        client.from("exam_store_settings").select("*").eq("id", 1).maybeSingle(),
+        client.from("exam_store_admin_settings").select("*").eq("id", 1).maybeSingle(),
+        client.from("exam_store_audit_logs").select("*").order("created_at", { ascending: false }).limit(50),
+      ]);
+
+      storeState.errors = { products: null, orders: null, summary: null, balance: null };
+      storeState.searchOrders = null;
+
+      if (productsRes.status === "fulfilled") {
+        storeState.products = productsRes.value.products || [];
+      } else {
+        storeState.errors.products = productsRes.reason?.message || "Failed to load products.";
+      }
+
+      if (ordersRes.status === "fulfilled") {
+        const loadedOrders = Array.isArray(ordersRes.value?.orders) ? ordersRes.value.orders : [];
+        if (activeSearch) {
+          storeState.searchOrders = loadedOrders;
+        } else {
+          storeState.orders = loadedOrders;
+        }
+      } else {
+        storeState.errors.orders = ordersRes.reason?.message || "Failed to load orders.";
+      }
+
+      if (summaryRes.status === "fulfilled") {
+        storeState.summary = summaryRes.value.summary || null;
+      } else {
+        storeState.errors.summary = summaryRes.reason?.message || "Failed to load sales summary.";
+      }
+
+      if (balanceRes.status === "fulfilled") {
+        storeState.balanceNaira = balanceRes.value.balance_naira;
+      } else {
+        storeState.balanceNaira = null;
+        storeState.errors.balance = balanceRes.reason?.message || "VTpass balance unavailable.";
+      }
+
+      if (settingsRes.status === "fulfilled") storeState.settings = settingsRes.value.data || null;
+      if (adminSettingsRes.status === "fulfilled") storeState.adminSettings = adminSettingsRes.value.data || null;
+      if (auditRes.status === "fulfilled") storeState.auditLogs = auditRes.value.data || [];
+
+      renderAll();
+
+      const errorParts = [];
+      if (storeState.errors.products) errorParts.push("Products: " + storeState.errors.products);
+      if (storeState.errors.orders) errorParts.push("Orders: " + storeState.errors.orders);
+      if (storeState.errors.summary) errorParts.push("Summary: " + storeState.errors.summary);
+      if (storeState.errors.balance) errorParts.push("VTpass balance: " + storeState.errors.balance);
+
+      if (errorParts.length > 0) {
+        setStatusMessage(errorParts.join(" | "), true);
+      } else {
+        setStatusMessage("Exam Store data up to date.");
+      }
+    } catch (err) {
+      setStatusMessage(err?.message || "Failed to load Exam Store.", true);
+    }
+  }
+
+  function renderSummary() {
+    const s = storeState.summary || {};
+    const feesKobo = storeState.orders.reduce(
+      (acc, o) => acc + (o.payment_status === "paid" ? Number(o.customer_paystack_fee_kobo || 0) : 0),
+      0
+    );
+
+    const setEl = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+
+    const balEl = document.getElementById("storeStatBalance");
+    const balNoteEl = document.getElementById("storeStatBalanceWarn");
+    if (balEl) {
+      balEl.textContent =
+        storeState.balanceNaira !== null && storeState.balanceNaira !== undefined
+          ? "₦" + Number(storeState.balanceNaira).toLocaleString("en-NG")
+          : "Unavailable";
+    }
+    if (balNoteEl) {
+      const threshNaira = Number(storeState.adminSettings?.low_balance_threshold_kobo || 0) / 100;
+      const isLow =
+        storeState.balanceNaira !== null &&
+        threshNaira > 0 &&
+        Number(storeState.balanceNaira) < threshNaira;
+      balNoteEl.textContent = isLow
+        ? "⚠️ Wallet below alert threshold — top up VTpass before enabling sales"
+        : "Test (Sandbox) balance";
+      balNoteEl.style.color = isLow ? "#b91c1c" : "";
+    }
+
+    setEl("storeStatRevenue", formatKobo(s.total_revenue_kobo || 0));
+    setEl("storeStatCosts", formatKobo(s.total_provider_cost_kobo || 0));
+    setEl("storeStatFees", formatKobo(feesKobo));
+    setEl("storeStatProfit", formatKobo(s.estimated_profit_kobo || 0));
+    setEl(
+      "storeStatOrders",
+      `${Number(s.fulfilled_orders || 0)} fulfilled / ${Number(s.paid_orders || 0)} paid`
+    );
+  }
+
+  function renderSettingsForm() {
+    const s = storeState.settings || {};
+    const adm = storeState.adminSettings || {};
+    const pausedEl = document.getElementById("storeCfgPaused");
+    const pauseMsgEl = document.getElementById("storeCfgPauseMsg");
+    const annEnabledEl = document.getElementById("storeCfgAnnEnabled");
+    const annTextEl = document.getElementById("storeCfgAnnText");
+    const threshEl = document.getElementById("storeCfgLowBal");
+
+    if (pausedEl) pausedEl.checked = Boolean(s.store_paused);
+    if (pauseMsgEl) pauseMsgEl.value = s.pause_message || "";
+    if (annEnabledEl) annEnabledEl.checked = Boolean(s.announcement_enabled);
+    if (annTextEl) annTextEl.value = s.announcement_text || "";
+    if (threshEl) threshEl.value = koboToInputNaira(adm.low_balance_threshold_kobo || 0);
+  }
+
+  function renderProductsTable() {
+    const tbody = document.getElementById("storeProductsBody");
+    if (!tbody) return;
+    if (storeState.errors.products) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-payments" style="color:#b91c1c;">Unable to load products: ${escapeHtml(storeState.errors.products)}</td></tr>`;
+      return;
+    }
+    if (!storeState.products.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-payments">No store products found.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = storeState.products
+      .map((p) => {
+        const cfg = p.admin_config || {};
+        const durationLabel = p.premium_plan_days ? `${p.premium_plan_days} days` : "None";
+        return `
+          <tr data-product-row="${escapeHtml(p.id)}">
+            <td>
+              <strong>${escapeHtml(p.name)}</strong>
+              <div style="font-size:11px;color:#637169;">${escapeHtml(p.slug)} · Premium: ${escapeHtml(durationLabel)}</div>
+            </td>
+            <td><input type="number" min="0" step="1" class="store-inp-price" value="${escapeHtml(koboToInputNaira(p.selling_price_kobo))}" style="width:95px;"></td>
+            <td><input type="number" min="0" step="1" class="store-inp-cost" value="${escapeHtml(koboToInputNaira(cfg.provider_cost_kobo))}" style="width:95px;"></td>
+            <td><input type="text" class="store-inp-sid" placeholder="e.g. jamb" value="${escapeHtml(cfg.vtpass_service_id || "")}" style="width:95px;"></td>
+            <td><input type="text" class="store-inp-vid" placeholder="variation" value="${escapeHtml(cfg.vtpass_variation_code || "")}" style="width:115px;"></td>
+            <td>
+              <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:600;">
+                <input type="checkbox" class="store-inp-active" ${p.is_active ? "checked" : ""} style="width:auto;">
+                <span class="payment-badge ${p.is_active ? "active" : "pending"}">${p.is_active ? "On Sale" : "Paused"}</span>
+              </label>
+            </td>
+            <td style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="payment-action" data-toggle-product-active="${escapeHtml(p.id)}" data-next-active="${p.is_active ? "false" : "true"}" style="background:${p.is_active ? "#b45309" : "#008751"}!important;">${p.is_active ? "Pause Sales" : "Resume Sales"}</button>
+              <button type="button" class="payment-action" data-save-product="${escapeHtml(p.id)}">Save Changes</button>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    tbody.querySelectorAll("[data-toggle-product-active]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        toggleProductAvailability(
+          btn.getAttribute("data-toggle-product-active"),
+          btn.getAttribute("data-next-active") === "true"
+        )
+      );
+    });
+    tbody.querySelectorAll("[data-save-product]").forEach((btn) => {
+      btn.addEventListener("click", () => saveProductRow(btn.getAttribute("data-save-product")));
+    });
+  }
+
+  async function searchOrdersFromBackend(searchTerm) {
+    const seq = ++orderSearchSeq;
+    const trimmed = String(searchTerm || "").trim();
+    if (!trimmed) {
+      storeState.searchOrders = null;
+      storeState.errors.orders = null;
+      renderOrdersTable();
+      return;
+    }
+
+    try {
+      const res = await invokeAdminAction({
+        action: "list_orders",
+        limit: 100,
+        search: trimmed,
+      });
+      if (seq !== orderSearchSeq) return;
+      storeState.errors.orders = null;
+      storeState.searchOrders = Array.isArray(res?.orders) ? res.orders : [];
+      renderOrdersTable();
+    } catch (err) {
+      if (seq !== orderSearchSeq) return;
+      storeState.errors.orders = err?.message || "Failed to search orders.";
+      renderOrdersTable();
+    }
+  }
+
+  function onOrderSearchInput() {
+    const search = String(document.getElementById("storeOrderSearch")?.value || "").trim();
+    if (!search) {
+      orderSearchSeq++;
+      if (orderSearchTimer) {
+        clearTimeout(orderSearchTimer);
+        orderSearchTimer = null;
+      }
+      storeState.searchOrders = null;
+      renderOrdersTable();
+      return;
+    }
+
+    renderOrdersTable();
+    if (orderSearchTimer) clearTimeout(orderSearchTimer);
+    orderSearchTimer = setTimeout(() => {
+      orderSearchTimer = null;
+      searchOrdersFromBackend(search);
+    }, 250);
+  }
+
+  function renderOrdersTable() {
+    const tbody = document.getElementById("storeOrdersBody");
+    if (!tbody) return;
+    if (storeState.errors.orders) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-payments" style="color:#b91c1c;">Unable to load orders: ${escapeHtml(storeState.errors.orders)}</td></tr>`;
+      return;
+    }
+
+    const search = String(document.getElementById("storeOrderSearch")?.value || "").trim().toLowerCase();
+    const statusFilter = String(document.getElementById("storeOrderFilter")?.value || "").trim().toLowerCase();
+    const sourceOrders = storeState.searchOrders !== null ? storeState.searchOrders : storeState.orders;
+
+    const filtered = sourceOrders.filter((o) => {
+      if (search) {
+        const hay = `${o.order_reference} ${o.product_name_snapshot} ${o.user_id} ${o.delivery_email || ""}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      if (statusFilter === "pending_attention") {
+        return (
+          o.payment_status !== "failed" &&
+          ["pending", "vending", "vending_pending", "vending_failed", "manual_review"].includes(o.fulfilment_status)
+        );
+      }
+      if (statusFilter && o.fulfilment_status !== statusFilter && o.payment_status !== statusFilter) {
+        return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-payments">No matching store orders.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered
+      .map((o) => {
+        const canRequery =
+          o.payment_status === "paid" &&
+          ["vending_pending", "vending_failed", "manual_review"].includes(o.fulfilment_status);
+        const canResendEmail =
+          o.payment_status === "paid" &&
+          o.fulfilment_status === "fulfilled" &&
+          o.email_delivery_status === "failed";
+        const canRecoverEmail =
+          o.payment_status === "paid" &&
+          o.fulfilment_status === "fulfilled" &&
+          o.email_delivery_status === "sending";
+        const attemptMs = o.email_last_attempt_at ? Date.parse(String(o.email_last_attempt_at)) : NaN;
+        const isStaleSending =
+          canRecoverEmail && Number.isFinite(attemptMs) && Date.now() - attemptMs >= 2 * 60 * 1000;
+        const fulfilmentBadgeClass =
+          o.fulfilment_status === "fulfilled"
+            ? "active"
+            : o.fulfilment_status === "vending_failed"
+              ? "failed"
+              : "pending";
+        const emailStatusRaw = String(o.email_delivery_status || "pending").toLowerCase();
+        const emailStatusLabel =
+          emailStatusRaw === "sent"
+            ? "Sent"
+            : emailStatusRaw === "sending"
+              ? isStaleSending
+                ? "Sending (Stale)"
+                : "Sending"
+              : emailStatusRaw === "failed"
+                ? "Failed"
+                : "Pending";
+        const emailBadgeClass =
+          emailStatusRaw === "sent"
+            ? "active"
+            : emailStatusRaw === "failed" || isStaleSending
+              ? "failed"
+              : "pending";
+        const emailErrorHtml = o.email_last_error
+          ? `<div style="font-size:10px;color:#b91c1c;margin-top:2px;">${escapeHtml(String(o.email_last_error).slice(0, 140))}</div>`
+          : "";
+        const actionBtnHtml = canRequery
+          ? `<button type="button" class="payment-action" data-requery-order="${escapeHtml(o.id)}">Check Provider Delivery Status</button>`
+          : canResendEmail
+            ? `<button type="button" class="payment-action" data-resend-email="${escapeHtml(o.id)}">Retry Email</button>`
+            : canRecoverEmail
+              ? `<button type="button" class="payment-action" data-recover-email="${escapeHtml(o.id)}">Check Email Status</button>`
+              : "—";
+        return `
+          <tr>
+            <td><strong>${escapeHtml(o.order_reference)}</strong><div style="font-size:10px;color:#637169;">${escapeHtml(o.created_at)}</div></td>
+            <td>
+              ${escapeHtml(o.product_name_snapshot)}
+              <div style="font-size:10px;color:#637169;">User: ${escapeHtml(o.user_id)}</div>
+              <div style="font-size:10px;color:#334155;">Email: ${escapeHtml(o.delivery_email || "Account email (legacy)")}</div>
+            </td>
+            <td>${escapeHtml(formatKobo(o.product_amount_kobo))}<div style="font-size:10px;color:#637169;">Fee: ${escapeHtml(formatKobo(o.customer_paystack_fee_kobo))}</div></td>
+            <td><span class="payment-badge ${escapeHtml(o.payment_status)}">Pay: ${escapeHtml(o.payment_status)}</span></td>
+            <td><span class="payment-badge ${fulfilmentBadgeClass}">Fulfil: ${escapeHtml(o.fulfilment_status)}</span></td>
+            <td>
+              <div>PIN: ${escapeHtml(o.pin_delivery_status)}</div>
+              <div style="margin-top:4px;"><span class="payment-badge ${emailBadgeClass}">Email: ${escapeHtml(emailStatusLabel)}</span></div>
+              ${emailErrorHtml}
+            </td>
+            <td>${actionBtnHtml}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    tbody.querySelectorAll("[data-requery-order]").forEach((btn) => {
+      btn.addEventListener("click", () => requeryOrder(btn.getAttribute("data-requery-order")));
+    });
+    tbody.querySelectorAll("[data-resend-email]").forEach((btn) => {
+      btn.addEventListener("click", () => resendPinEmail(btn.getAttribute("data-resend-email"), btn));
+    });
+    tbody.querySelectorAll("[data-recover-email]").forEach((btn) => {
+      btn.addEventListener("click", () => recoverPinEmail(btn.getAttribute("data-recover-email"), btn));
+    });
+  }
+
+  function renderAuditLogs() {
+    const tbody = document.getElementById("storeAuditBody");
+    if (!tbody) return;
+    if (!storeState.auditLogs.length) {
+      tbody.innerHTML = `<tr><td colspan="4" class="empty-payments">No store audit logs recorded yet.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = storeState.auditLogs
+      .map((log) => `
+        <tr>
+          <td>${escapeHtml(log.created_at)}</td>
+          <td><strong>${escapeHtml(log.action)}</strong></td>
+          <td>${escapeHtml(log.entity_type)} (${escapeHtml(log.entity_id)})</td>
+          <td style="font-size:11px;color:#637169;">${escapeHtml(log.actor_user_id || "system")}</td>
+        </tr>
+      `)
+      .join("");
+  }
+
+  function renderAll() {
+    renderSummary();
+    renderSettingsForm();
+    renderProductsTable();
+    renderOrdersTable();
+    renderAuditLogs();
+  }
+
+  async function toggleProductAvailability(productId, nextActive) {
+    if (!productId) return;
+    const row = document.querySelector(`[data-product-row="${CSS.escape(productId)}"]`);
+    const toggleBtn = row?.querySelector("[data-toggle-product-active]");
+    const prevLabel = toggleBtn ? toggleBtn.textContent : "";
+
+    if (nextActive) {
+      const product = storeState.products.find((p) => String(p.id) === String(productId));
+      const savedPriceKobo = Number(product?.selling_price_kobo);
+      const priceInputEl = row?.querySelector(".store-inp-price");
+      const inputPriceKobo = priceInputEl ? inputNairaToKobo(priceInputEl.value) : savedPriceKobo;
+
+      if (
+        !Number.isFinite(savedPriceKobo) ||
+        savedPriceKobo <= 0 ||
+        inputPriceKobo === null ||
+        inputPriceKobo <= 0
+      ) {
+        setProductStatusMessage(
+          "Set a Student Price greater than ₦0 and save changes before resuming sales.",
+          true
+        );
+        return;
+      }
+    }
+
+    if (toggleBtn) {
+      toggleBtn.disabled = true;
+      toggleBtn.textContent = "Saving...";
+    }
+    setProductStatusMessage(nextActive ? "Enabling product sales..." : "Pausing product sales...");
+
+    try {
+      await invokeAdminAction({
+        action: "update_product",
+        product_id: productId,
+        is_active: Boolean(nextActive),
+      });
+      await loadExamStoreAdmin();
+      setProductStatusMessage(
+        nextActive
+          ? "Product sales resumed and recorded in the audit log."
+          : "Product sales paused and recorded in the audit log."
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not update product sales status. Please try again.", true);
+    } finally {
+      if (toggleBtn && toggleBtn.isConnected) {
+        toggleBtn.disabled = false;
+        toggleBtn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function saveProductRow(productId) {
+    const row = document.querySelector(`[data-product-row="${CSS.escape(productId)}"]`);
+    if (!row) return;
+
+    const saveBtn = row.querySelector("[data-save-product]");
+    const prevLabel = saveBtn ? saveBtn.textContent : "Save Changes";
+
+    const sellingPriceKobo = inputNairaToKobo(row.querySelector(".store-inp-price")?.value);
+    const providerCostKobo = inputNairaToKobo(row.querySelector(".store-inp-cost")?.value);
+    const vtpassServiceId = String(row.querySelector(".store-inp-sid")?.value || "").trim() || null;
+    const vtpassVariationCode = String(row.querySelector(".store-inp-vid")?.value || "").trim() || null;
+    const isActive = Boolean(row.querySelector(".store-inp-active")?.checked);
+
+    if (sellingPriceKobo === null || providerCostKobo === null) {
+      setProductStatusMessage("Please enter valid amounts (₦0 or higher) for Student Price and VTpass Cost.", true);
+      return;
+    }
+
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Saving...";
+    }
+    setProductStatusMessage("Saving product changes...");
+
+    try {
+      await invokeAdminAction({
+        action: "update_product",
+        product_id: productId,
+        selling_price_kobo: sellingPriceKobo,
+        provider_cost_kobo: providerCostKobo,
+        vtpass_service_id: vtpassServiceId,
+        vtpass_variation_code: vtpassVariationCode,
+        is_active: isActive,
+      });
+      await loadExamStoreAdmin();
+      setProductStatusMessage("Product pricing and settings saved and recorded in the audit log.");
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not save product changes. Please check your entries and try again.", true);
+    } finally {
+      if (saveBtn && saveBtn.isConnected) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function saveStoreSettings() {
+    const thresholdKobo = inputNairaToKobo(document.getElementById("storeCfgLowBal")?.value || "0");
+    if (thresholdKobo === null) {
+      setStatusMessage("Please enter a valid Low VTpass Wallet Alert Threshold (₦0 or higher).", true);
+      return;
+    }
+
+    setStatusMessage("Saving store settings...");
+    try {
+      await invokeAdminAction({
+        action: "update_settings",
+        store_paused: Boolean(document.getElementById("storeCfgPaused")?.checked),
+        pause_message: String(document.getElementById("storeCfgPauseMsg")?.value || ""),
+        announcement_enabled: Boolean(document.getElementById("storeCfgAnnEnabled")?.checked),
+        announcement_text: String(document.getElementById("storeCfgAnnText")?.value || ""),
+        low_balance_threshold_kobo: thresholdKobo,
+      });
+      await loadExamStoreAdmin();
+      setStatusMessage("Store settings saved and recorded in the audit log.");
+    } catch (err) {
+      setStatusMessage(err?.message || "Could not save store settings. Please try again.", true);
+    }
+  }
+
+  async function recoverPinEmail(orderId, btn) {
+    if (!orderId) return;
+    const prevLabel = btn ? btn.textContent : "Check Email Status";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Checking...";
+    }
+    setStatusMessage("Checking Resend email delivery status...");
+    try {
+      const res = await invokeAdminAction({ action: "recover_pin_email", order_id: orderId });
+      await loadExamStoreAdmin();
+      setStatusMessage(res?.message || "Email status check complete.");
+    } catch (err) {
+      await loadExamStoreAdmin();
+      setStatusMessage(err?.message || "Could not check email delivery status.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function resendPinEmail(orderId, btn) {
+    if (!orderId) return;
+    const prevLabel = btn ? btn.textContent : "Retry Email";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Sending...";
+    }
+    setStatusMessage("Retrying PIN email delivery...");
+    try {
+      await invokeAdminAction({ action: "resend_pin_email", order_id: orderId });
+      await loadExamStoreAdmin();
+      setStatusMessage("PIN email sent successfully.");
+    } catch (err) {
+      await loadExamStoreAdmin();
+      setStatusMessage(err?.message || "Could not resend PIN email. Please try again.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function requeryOrder(orderId) {
+    setStatusMessage("Checking provider delivery status...");
+    try {
+      const res = await invokeAdminAction({ action: "requery_order", order_id: orderId });
+      await loadExamStoreAdmin();
+      setStatusMessage(`Provider delivery check complete: ${res.fulfilment_status || "updated"}`);
+    } catch (err) {
+      setStatusMessage(err?.message || "Could not check provider delivery status. Please try again.", true);
+    }
+  }
+
+  window.examStoreAdmin = {
+    load: loadExamStoreAdmin,
+    saveSettings: saveStoreSettings,
+    renderOrders: renderOrdersTable,
+    onOrderSearchInput,
+    searchOrders: searchOrdersFromBackend,
+  };
+})();

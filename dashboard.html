@@ -7,6 +7,7 @@
 <meta name="robots" content="noindex, follow">
 <title>ExamPilot — Student Dashboard</title>
 <link rel="stylesheet" href="brand.css">
+<link rel="stylesheet" href="store-ui.css">
 <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
 <link rel="apple-touch-icon" href="assets/logo/apple-touch-icon.png">
 <meta name="theme-color" content="#14213D">
@@ -73,22 +74,22 @@ button {
 }
 
 .top-header {
-    position: fixed;
-    top: 10px;
+    position: relative;
+    top: auto;
     z-index: 1000;
-    left: 50%;
-    transform: translateX(-50%);
-    width: calc(100% - 32px);
+    left: auto;
+    transform: none;
+    width: 100%;
     max-width: 1240px;
-    min-height: 104px;
-    margin: 10px auto 0;
-    padding: 16px 22px;
-    background: rgba(255,255,255,.96);
-    border: 1px solid rgba(223,233,227,.9);
-    border-radius: 28px;
-    box-shadow: 0 12px 34px rgba(0,64,40,.08);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    min-height: 0;
+    margin: 0 auto;
+    padding: 14px 28px 6px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 .header-inner {
@@ -398,7 +399,7 @@ button {
     width: 100%;
     max-width: 1240px;
     margin: 0 auto;
-    padding: 58px 28px 32px;
+    padding: 12px 28px 32px;
 }
 
 .section-header {
@@ -703,8 +704,8 @@ button {
 
 @media (max-width: 380px) {
     .top-header {
-        width: calc(100% - 16px);
-        padding: 8px 10px;
+        width: 100%;
+        padding: 10px 10px 4px;
     }
 
     .header-actions {
@@ -744,12 +745,12 @@ button {
     }
 
     .top-header {
-        top: 8px;
-        width: calc(100% - 18px);
+        top: auto;
+        width: 100%;
         margin-top: 0;
-        min-height: 76px;
-        padding: 10px 12px;
-        border-radius: 21px;
+        min-height: 0;
+        padding: 12px 14px 4px;
+        border-radius: 0;
     }
 
     .header-inner {
@@ -926,7 +927,7 @@ button {
     }
 
     .page {
-        padding: 102px 14px 24px;
+        padding: 10px 14px 24px;
     }
 
     .section-header {
@@ -1040,7 +1041,7 @@ button {
     }
 
     .page {
-        padding-top: 122px;
+        padding-top: 10px;
     }
 }
 
@@ -1052,7 +1053,7 @@ button {
 
 @media (max-width: 480px) {
     .top-header {
-        width: calc(100% - 14px);
+        width: 100%;
     }
 
     .brand {
@@ -1092,11 +1093,11 @@ button {
     }
 
     .top-header {
-        top: 6px;
-        width: calc(100% - 14px);
-        min-height: 68px;
-        padding: 8px 9px;
-        border-radius: 18px;
+        top: auto;
+        width: 100%;
+        min-height: 0;
+        padding: 10px 10px 4px;
+        border-radius: 0;
     }
 
     .header-inner {
@@ -1177,7 +1178,7 @@ button {
     }
 
     .page {
-        padding-top: 118px;
+        padding-top: 10px;
     }
 }
 
@@ -1574,7 +1575,7 @@ button {
     border: 1px solid rgba(0, 135, 81, .18);
     border-radius: 20px;
     padding: 18px 20px;
-    margin-bottom: 28px;
+    margin-bottom: 14px;
     box-shadow: 0 4px 20px rgba(0, 73, 45, .06);
     display: flex;
     flex-direction: column;
@@ -1768,7 +1769,7 @@ button {
 @media (max-width: 600px) {
     .challenge-widget {
         padding: 14px 15px;
-        margin-bottom: 22px;
+        margin-bottom: 12px;
         border-radius: 16px;
         gap: 10px;
     }
@@ -1952,7 +1953,22 @@ button {
 <div class="student-notification-detail hidden" id="studentNotificationDetail"></div>
 </div>
 </div>
+<div aria-hidden="true" class="dashboard-modal-backdrop" id="storePinModal">
+<div aria-labelledby="storePinModalTitle" aria-modal="true" class="dashboard-modal" role="dialog">
+<div class="dashboard-modal-head"><div><h2 id="storePinModalTitle">Your Exam PIN</h2><p>Keep your ePIN and serial number private. Never share them with anyone.</p></div><button aria-label="Close" onclick="closeStorePinModal()" type="button">×</button></div>
+<div id="storePinModalBody"></div>
+</div>
+</div>
 <main class="page">
+<div class="ep-mode-bar">
+  <div class="ep-mode-tabs" role="tablist" aria-label="Dashboard sections">
+    <button type="button" class="ep-mode-tab" id="tabEducation" role="tab" aria-selected="true" aria-controls="educationPanel">🎓 Education</button>
+    <button type="button" class="ep-mode-tab" id="tabServices" role="tab" aria-selected="false" aria-controls="servicesPanel">🛒 Services</button>
+  </div>
+</div>
+<div class="ep-pager-viewport" id="dashboardPagerViewport">
+<div class="ep-pager-track" id="dashboardPagerTrack">
+<div class="ep-pager-panel" id="educationPanel" role="tabpanel" aria-labelledby="tabEducation" aria-hidden="false">
 <section aria-label="Notification opt-in" class="notification-optin-banner hidden" id="notificationOptInBanner">
     <div class="notification-optin-row">
         <div class="notification-optin-copy">
@@ -2102,6 +2118,14 @@ Weekly nationwide competition, server-graded scores &amp; leaderboard rankings.
 </a>
 </div>
 </section>
+</div>
+<div class="ep-pager-panel is-inactive" id="servicesPanel" role="tabpanel" aria-labelledby="tabServices" aria-hidden="true">
+  <div id="servicesStoreRoot">
+    <p class="ep-order-empty">Loading Exam Services Store...</p>
+  </div>
+</div>
+</div>
+</div>
 </main>
 <nav class="bottom-nav" aria-label="Main navigation">
     <div class="nav-inner">
@@ -3495,6 +3519,7 @@ maybeOpenUpgradeFromFeatureParameter();
     <script src="push-config.js" defer></script>
     <script src="push-notifications.js" defer></script>
     <script src="ai-tutor.js" defer></script>
+    <script src="store-ui.js" defer></script>
     <script src="pwa-register.js"></script>
     <script src="trustpilot-prompt.js" defer></script>
 </body>
