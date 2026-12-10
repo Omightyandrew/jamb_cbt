@@ -87,13 +87,52 @@
       min_naira: 5,
       max_naira: 50000,
     },
+    {
+      slug: "data-bundle-mtn",
+      name: "MTN Data Bundles",
+      description: "MTN Nigeria data plans delivered directly to your phone number.",
+      category: "data_bundle_network",
+      data_network: "mtn",
+      premium_plan_days: null,
+      requires_profile_code: false,
+    },
+    {
+      slug: "data-bundle-airtel",
+      name: "Airtel Data Bundles",
+      description: "Airtel Nigeria data plans delivered directly to your phone number.",
+      category: "data_bundle_network",
+      data_network: "airtel",
+      premium_plan_days: null,
+      requires_profile_code: false,
+    },
+    {
+      slug: "data-bundle-glo",
+      name: "Glo Data Bundles",
+      description: "Glo Nigeria data plans (including SME & regular plans) delivered to your phone.",
+      category: "data_bundle_network",
+      data_network: "glo",
+      premium_plan_days: null,
+      requires_profile_code: false,
+    },
+    {
+      slug: "data-bundle-etisalat",
+      name: "9mobile Data Bundles",
+      description: "9mobile Nigeria data plans delivered directly to your phone number.",
+      category: "data_bundle_network",
+      data_network: "etisalat",
+      premium_plan_days: null,
+      requires_profile_code: false,
+    },
   ];
 
   let activeTab = "education";
   let storeSettings = null;
   let activeProductsBySlug = new Map();
+  let activeProductsById = new Map();
   let airtimePricingBySlug = new Map();
   let airtimePricingLoadFailed = false;
+  let dataBundlesByNetwork = new Map();
+  let dataBundlePricingLoadFailed = false;
   let studentOrders = [];
   let studentAuthEmail = "";
   let storeLoaded = false;
@@ -285,46 +324,88 @@
           .maybeSingle(),
         client
           .from("exam_store_products")
-          .select("id, slug, name, description, category, selling_price_kobo, premium_plan_days, is_active, sort_order")
+          .select("id, slug, name, description, category, selling_price_kobo, premium_plan_days, is_active, sort_order, data_network, data_size_label, data_validity_label")
           .order("sort_order", { ascending: true }),
         client
           .from("exam_store_orders")
-          .select("id, order_reference, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_status, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
+          .select("id, order_reference, product_id, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_status, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
           .order("created_at", { ascending: false })
           .limit(20),
       ]);
 
       storeSettings = settingsRes.data || null;
       activeProductsBySlug = new Map();
+      activeProductsById = new Map();
       airtimePricingBySlug = new Map();
       airtimePricingLoadFailed = false;
+      dataBundlesByNetwork = new Map();
+      dataBundlePricingLoadFailed = false;
       let hasActiveAirtime = false;
+      let hasActiveDataBundles = false;
       if (Array.isArray(productsRes.data)) {
         for (const p of productsRes.data) {
           activeProductsBySlug.set(p.slug, p);
+          if (p.id) activeProductsById.set(p.id, p);
           if (p.category === "airtime" && p.is_active === true) {
             hasActiveAirtime = true;
+          }
+          if (p.category === "data_bundle" && p.is_active === true) {
+            hasActiveDataBundles = true;
           }
         }
       }
 
+      const pricingTasks = [];
       if (hasActiveAirtime) {
-        try {
-          const { data: pricingData, error: pricingErr } = await client.functions.invoke("store-create-order", {
-            body: { action: "get_airtime_pricing" },
-          });
-          if (pricingErr || !pricingData?.success || !Array.isArray(pricingData.pricing)) {
-            airtimePricingLoadFailed = true;
-          } else {
-            for (const item of pricingData.pricing) {
-              if (item && item.slug) {
-                airtimePricingBySlug.set(item.slug, item);
+        pricingTasks.push(
+          (async () => {
+            try {
+              const { data: pricingData, error: pricingErr } = await client.functions.invoke("store-create-order", {
+                body: { action: "get_airtime_pricing" },
+              });
+              if (pricingErr || !pricingData?.success || !Array.isArray(pricingData.pricing)) {
+                airtimePricingLoadFailed = true;
+              } else {
+                for (const item of pricingData.pricing) {
+                  if (item && item.slug) {
+                    airtimePricingBySlug.set(item.slug, item);
+                  }
+                }
               }
+            } catch (_) {
+              airtimePricingLoadFailed = true;
             }
-          }
-        } catch (_) {
-          airtimePricingLoadFailed = true;
-        }
+          })()
+        );
+      }
+
+      if (hasActiveDataBundles) {
+        pricingTasks.push(
+          (async () => {
+            try {
+              const { data: dpData, error: dpErr } = await client.functions.invoke("store-create-order", {
+                body: { action: "get_data_bundle_pricing" },
+              });
+              if (dpErr || !dpData?.success || !Array.isArray(dpData.plans)) {
+                dataBundlePricingLoadFailed = true;
+              } else {
+                for (const plan of dpData.plans) {
+                  if (plan && plan.data_network) {
+                    const list = dataBundlesByNetwork.get(plan.data_network) || [];
+                    list.push(plan);
+                    dataBundlesByNetwork.set(plan.data_network, list);
+                  }
+                }
+              }
+            } catch (_) {
+              dataBundlePricingLoadFailed = true;
+            }
+          })()
+        );
+      }
+
+      if (pricingTasks.length > 0) {
+        await Promise.all(pricingTasks);
       }
 
       studentOrders = Array.isArray(ordersRes.data) ? ordersRes.data : [];
@@ -361,6 +442,33 @@
     const seenSlugs = new Set();
 
     for (const slot of STORE_CATALOG_SLOTS) {
+      if (slot.category === "data_bundle_network") {
+        const net = slot.data_network;
+        const plans = dataBundlesByNetwork.get(net) || [];
+        let hasActiveDbForNet = false;
+        for (const r of activeProductsBySlug.values()) {
+          if (r.category === "data_bundle" && r.data_network === net && r.is_active === true) {
+            hasActiveDbForNet = true;
+            break;
+          }
+        }
+        const pricingUnavailable = Boolean(
+          hasActiveDbForNet && (dataBundlePricingLoadFailed || plans.length === 0)
+        );
+        const available = Boolean(plans.length > 0 && !dataBundlePricingLoadFailed);
+        const minPlanKobo = available
+          ? Math.min(...plans.map((pl) => Number(pl.effective_price_kobo || 0)).filter((v) => v > 0))
+          : null;
+        merged.push({
+          ...slot,
+          plans,
+          min_plan_kobo: Number.isFinite(minPlanKobo) ? minPlanKobo : null,
+          available,
+          pricingUnavailable,
+        });
+        continue;
+      }
+
       const dbRow = activeProductsBySlug.get(slot.slug);
       seenSlugs.add(slot.slug);
       const isAirtime = slot.category === "airtime";
@@ -399,6 +507,7 @@
     }
 
     for (const [slug, dbRow] of activeProductsBySlug.entries()) {
+      if (dbRow.category === "data_bundle") continue;
       const isAirtime = dbRow.category === "airtime";
       const pricing = isAirtime ? airtimePricingBySlug.get(slug) || null : null;
       const isRowAvailable = isAirtime
@@ -427,6 +536,7 @@
   function renderProductCard(product, isPaused) {
     const isBundle = product.category === "bundle" && product.premium_plan_days;
     const isAirtime = product.category === "airtime";
+    const isDataBundle = product.category === "data_bundle_network";
     const isAvailable = product.available && !isPaused;
     const checkoutAllowed = isAvailable && STORE_CHECKOUT_ENABLED;
 
@@ -436,6 +546,10 @@
         const minN = Number(product.min_naira || 5);
         const maxN = Number(product.max_naira || 200000);
         priceHtml = `<span class="ep-store-price">₦${minN.toLocaleString("en-NG")} – ₦${maxN.toLocaleString("en-NG")}</span>`;
+      } else if (isDataBundle) {
+        priceHtml = product.min_plan_kobo
+          ? `<span class="ep-store-price">From ${escapeHtml(formatKoboToNaira(product.min_plan_kobo))}</span>`
+          : `<span class="ep-store-price">${Number(product.plans?.length || 0)} plans</span>`;
       } else {
         priceHtml = `<span class="ep-store-price">${escapeHtml(formatKoboToNaira(product.selling_price_kobo))}</span>`;
       }
@@ -529,6 +643,47 @@
     return "Order status is being updated. Please refresh or contact support if needed.";
   }
 
+  function classifyOrderKind(order) {
+    const prod = order?.product_id ? activeProductsById.get(order.product_id) || null : null;
+    if (prod?.category === "data_bundle") return { kind: "data_bundle", product: prod };
+    if (prod?.category === "airtime") return { kind: "airtime", product: prod };
+    if (
+      order.pin_delivery_status === "not_applicable" ||
+      (order.face_value_kobo !== null &&
+        order.face_value_kobo !== undefined &&
+        Number(order.face_value_kobo) > 0)
+    ) {
+      const snap = String(order.product_name_snapshot || "").trim().toLowerCase();
+      return {
+        kind: snap.includes("airtime") ? "airtime" : "data_bundle",
+        product: prod,
+      };
+    }
+    return { kind: "pin", product: prod };
+  }
+
+  function formatDataBundleOrderMeta(order, prod) {
+    const netMap = { mtn: "MTN", airtel: "Airtel", glo: "Glo", etisalat: "9mobile" };
+    const snap = String(order.product_name_snapshot || "");
+    const snapLower = snap.toLowerCase();
+    let network = prod?.data_network ? netMap[String(prod.data_network).toLowerCase()] || "" : "";
+    if (!network) {
+      if (snapLower.includes("mtn")) network = "MTN";
+      else if (snapLower.includes("airtel")) network = "Airtel";
+      else if (snapLower.includes("glo")) network = "Glo";
+      else if (snapLower.includes("9mobile") || snapLower.includes("etisalat")) network = "9mobile";
+    }
+    const sizeMatch = snap.match(
+      /(\d+(?:\.\d+)?\s*(?:MB|GB|TB)(?:\s*\+\s*\d+(?:\.\d+)?\s*(?:MB|GB|TB)(?:\s*Night)?)?)/i
+    );
+    const validityMatch = snap.match(/(\d+\s*(?:hrs?|hours?|days?|weeks?|months?|yr|year))/i);
+    return {
+      network,
+      dataSize: prod?.data_size_label || (sizeMatch ? sizeMatch[1].replace(/\s+/g, " ").trim() : ""),
+      validity: prod?.data_validity_label || (validityMatch ? validityMatch[1].replace(/\s+/g, " ").trim() : ""),
+    };
+  }
+
   function renderOrdersSection() {
     if (!studentOrders.length) {
       return `<p class="ep-order-empty">You have not made any Exam Store or Airtime purchases yet.</p>`;
@@ -540,14 +695,10 @@
           .map((o) => {
             const isPaid = o.payment_status === "paid";
             const isFulfilled = isPaid && o.fulfilment_status === "fulfilled";
-            const isAirtimeOrder =
-              o.pin_delivery_status === "not_applicable" ||
-              (o.face_value_kobo !== null &&
-                o.face_value_kobo !== undefined &&
-                Number(o.face_value_kobo) > 0);
+            const { kind, product: matchedProd } = classifyOrderKind(o);
             const statusLabel = formatStudentOrderStatus(o);
 
-            if (isAirtimeOrder) {
+            if (kind === "data_bundle" || kind === "airtime") {
               const amountPaidKobo =
                 o.total_amount_charged_kobo !== null &&
                 o.total_amount_charged_kobo !== undefined &&
@@ -560,6 +711,32 @@
                   : statusLabel === "Failed"
                     ? "color:#b91c1c;font-weight:700;"
                     : "color:#b45309;font-weight:700;";
+
+              if (kind === "data_bundle") {
+                const meta = formatDataBundleOrderMeta(o, matchedProd);
+                const titleText =
+                  meta.network && !String(o.product_name_snapshot || "").toLowerCase().includes(meta.network.toLowerCase())
+                    ? `${meta.network} — ${o.product_name_snapshot}`
+                    : o.product_name_snapshot;
+                const detailParts = [];
+                if (meta.network) detailParts.push(`Network: ${meta.network}`);
+                if (meta.dataSize) detailParts.push(`Data: ${meta.dataSize}`);
+                if (meta.validity) detailParts.push(`Validity: ${meta.validity}`);
+                detailParts.push(`Recipient: ${o.recipient_phone || "—"}`);
+                detailParts.push(`Plan Price: ${formatKoboToNaira(o.product_amount_kobo)}`);
+                detailParts.push(`Paid: ${formatKoboToNaira(amountPaidKobo)}`);
+
+                return `
+                  <div class="ep-order-row" data-data-order-ref="${escapeHtml(o.order_reference)}">
+                    <div class="ep-order-meta">
+                      <strong>${escapeHtml(titleText)}</strong>
+                      <span>${escapeHtml(detailParts.join(" · "))}</span>
+                      <span>Ref: ${escapeHtml(o.order_reference)} · Date: ${escapeHtml(formatOrderDate(o.created_at))}</span>
+                      <span>Status: <span style="${statusBadgeStyle}">${escapeHtml(statusLabel)}</span></span>
+                    </div>
+                  </div>
+                `;
+              }
 
               return `
                 <div class="ep-order-row" data-airtime-order-ref="${escapeHtml(o.order_reference)}">
@@ -633,6 +810,7 @@
     const jambProducts = products.filter((p) => p.category === "jamb_epin" || p.category === "bundle");
     const waecProducts = products.filter((p) => p.category === "waec_pin");
     const airtimeProducts = products.filter((p) => p.category === "airtime");
+    const dataBundleCards = products.filter((p) => p.category === "data_bundle_network");
 
     let bannersHtml = "";
     if (storeSettings?.announcement_enabled && storeSettings?.announcement_text) {
@@ -707,6 +885,16 @@
           </div>
           <div class="ep-store-grid">
             ${airtimeProducts.map((p) => renderProductCard(p, isPaused)).join("")}
+          </div>
+        </section>
+
+        <section class="ep-store-group" aria-label="Data Bundles">
+          <div class="ep-store-group-head">
+            <h3>Data Bundles</h3>
+            <span>MTN, Airtel, Glo, and 9mobile data plans</span>
+          </div>
+          <div class="ep-store-grid">
+            ${dataBundleCards.map((p) => renderProductCard(p, isPaused)).join("")}
           </div>
         </section>
 
@@ -797,6 +985,7 @@
 
   function promptCheckoutDetailsInModal(product, defaultEmail) {
     const isAirtime = product.category === "airtime";
+    const isDataBundle = product.category === "data_bundle_network";
     return new Promise((resolve) => {
       if (
         typeof document === "undefined" ||
@@ -809,6 +998,7 @@
           jambProfileCode: "",
           customerPhone: "",
           airtimeAmountNaira: null,
+          dataPlanSlug: isDataBundle ? product.plans?.[0]?.slug || "" : "",
         });
         return;
       }
@@ -837,6 +1027,13 @@
               <div class="ep-checkout-field" id="storeCheckoutProfileWrap" hidden>
                 <label for="storeCheckoutProfileCode">10-Digit JAMB Profile Code</label>
                 <input type="text" id="storeCheckoutProfileCode" inputmode="numeric" maxlength="10" placeholder="e.g. 0123456789" />
+              </div>
+              <div class="ep-checkout-field" id="storeCheckoutPlanWrap" hidden>
+                <label for="storeCheckoutPlanSelect">Select Data Plan</label>
+                <select id="storeCheckoutPlanSelect"></select>
+                <div class="ep-checkout-breakdown" id="storeCheckoutDataSummary">
+                  <div class="ep-checkout-breakdown-row is-total"><span>Total to Pay</span><strong id="storeDataPlanTotal">—</strong></div>
+                </div>
               </div>
               <div class="ep-checkout-field" id="storeCheckoutPhoneWrap" hidden>
                 <label for="storeCheckoutPhone">Recipient Phone Number</label>
@@ -869,6 +1066,9 @@
       const emailInput = document.getElementById("storeCheckoutEmail");
       const profileWrap = document.getElementById("storeCheckoutProfileWrap");
       const profileInput = document.getElementById("storeCheckoutProfileCode");
+      const planWrap = document.getElementById("storeCheckoutPlanWrap");
+      const planSelect = document.getElementById("storeCheckoutPlanSelect");
+      const dataTotalEl = document.getElementById("storeDataPlanTotal");
       const phoneWrap = document.getElementById("storeCheckoutPhoneWrap");
       const phoneInput = document.getElementById("storeCheckoutPhone");
       const amountWrap = document.getElementById("storeCheckoutAmountWrap");
@@ -908,19 +1108,29 @@
         if (totalEl) totalEl.textContent = formatKoboToNaira(b.totalKobo);
       };
 
+      const updateDataPlanSummary = () => {
+        if (!isDataBundle || !planSelect) return;
+        const chosen = (product.plans || []).find((pl) => pl.slug === planSelect.value);
+        if (dataTotalEl) {
+          dataTotalEl.textContent = chosen ? formatKoboToNaira(chosen.effective_price_kobo) : "—";
+        }
+      };
+
       if (subEl) {
         subEl.textContent = isAirtime
           ? `${product.name} (₦${minN.toLocaleString("en-NG")} – ₦${maxN.toLocaleString("en-NG")})`
-          : `${product.name} — ${formatKoboToNaira(product.selling_price_kobo)}`;
+          : isDataBundle
+            ? `${product.name} — Choose a data plan`
+            : `${product.name} — ${formatKoboToNaira(product.selling_price_kobo)}`;
       }
       if (emailLabel) {
-        emailLabel.textContent = isAirtime
+        emailLabel.textContent = (isAirtime || isDataBundle)
           ? "Email Address (Checkout confirmation)"
           : "Email Address (PIN delivery)";
       }
       if (emailHelp) {
-        emailHelp.textContent = isAirtime
-          ? "Used for Paystack checkout confirmation. Your airtime transaction is saved in My Orders & Transaction History."
+        emailHelp.textContent = (isAirtime || isDataBundle)
+          ? "Used for Paystack checkout confirmation. Your transaction is saved in My Orders & Transaction History."
           : "Your PIN/ePIN and order details will be sent to this email address.";
       }
       if (emailInput) {
@@ -932,8 +1142,29 @@
       if (profileInput) {
         profileInput.value = "";
       }
+      if (planWrap) {
+        planWrap.hidden = !isDataBundle;
+      }
+      if (planSelect) {
+        if (isDataBundle) {
+          planSelect.innerHTML = (product.plans || [])
+            .map((pl) => {
+              const meta = [pl.data_size_label, pl.data_validity_label].filter(Boolean).join(" · ");
+              const label = meta
+                ? `${pl.name} (${meta}) — ${formatKoboToNaira(pl.effective_price_kobo)}`
+                : `${pl.name} — ${formatKoboToNaira(pl.effective_price_kobo)}`;
+              return `<option value="${escapeHtml(pl.slug)}">${escapeHtml(label)}</option>`;
+            })
+            .join("");
+          planSelect.onchange = updateDataPlanSummary;
+          updateDataPlanSummary();
+        } else {
+          planSelect.innerHTML = "";
+          planSelect.onchange = null;
+        }
+      }
       if (phoneWrap) {
-        phoneWrap.hidden = !isAirtime;
+        phoneWrap.hidden = !(isAirtime || isDataBundle);
       }
       if (phoneInput) {
         phoneInput.value = "";
@@ -998,7 +1229,8 @@
         }
         let customerPhone = "";
         let airtimeAmountNaira = null;
-        if (isAirtime) {
+        let dataPlanSlug = "";
+        if (isAirtime || isDataBundle) {
           customerPhone = String(phoneInput?.value || "").trim();
           if (!isValidNigerianPhone(customerPhone)) {
             if (errorEl) {
@@ -1007,6 +1239,8 @@
             }
             return;
           }
+        }
+        if (isAirtime) {
           const rawAmt = Number(amountInput?.value || "");
           if (!Number.isInteger(rawAmt) || rawAmt < minN || rawAmt > maxN) {
             if (errorEl) {
@@ -1017,12 +1251,23 @@
           }
           airtimeAmountNaira = rawAmt;
         }
+        if (isDataBundle) {
+          dataPlanSlug = String(planSelect?.value || "").trim();
+          if (!dataPlanSlug) {
+            if (errorEl) {
+              errorEl.textContent = "Please select a data bundle plan.";
+              errorEl.hidden = false;
+            }
+            return;
+          }
+        }
         cleanupAndResolve({
           cancelled: false,
           deliveryEmail,
           jambProfileCode,
           customerPhone,
           airtimeAmountNaira,
+          dataPlanSlug,
         });
       };
 
@@ -1056,8 +1301,8 @@
     const product = mergeCatalogSlots().find((p) => p.slug === productSlug && p.available);
     if (!product) {
       setCheckoutStatus(
-        airtimePricingLoadFailed
-          ? "Airtime pricing is currently unavailable. Please refresh and try again."
+        airtimePricingLoadFailed || dataBundlePricingLoadFailed
+          ? "Store pricing is currently unavailable. Please refresh and try again."
           : "This product is currently unavailable.",
         "error"
       );
@@ -1065,6 +1310,10 @@
     }
     if (product.category === "airtime" && !product.airtime_pricing) {
       setCheckoutStatus("Airtime pricing is currently unavailable. Please refresh and try again.", "error");
+      return;
+    }
+    if (product.category === "data_bundle_network" && (dataBundlePricingLoadFailed || !Array.isArray(product.plans) || !product.plans.length)) {
+      setCheckoutStatus("Data bundle pricing is currently unavailable. Please refresh and try again.", "error");
       return;
     }
 
@@ -1096,17 +1345,25 @@
     }
 
     const isAirtime = product.category === "airtime";
+    const isDataBundle = product.category === "data_bundle_network";
     const customerPhone = String(checkoutDetails.customerPhone || "").trim();
     const airtimeAmountNaira = checkoutDetails.airtimeAmountNaira;
-    if (isAirtime) {
+    const dataPlanSlug = String(checkoutDetails.dataPlanSlug || "").trim();
+    if (isAirtime || isDataBundle) {
       if (!isValidNigerianPhone(customerPhone)) {
         setCheckoutStatus("Please enter a valid Nigerian mobile phone number.", "error");
         return;
       }
+    }
+    if (isAirtime) {
       if (!Number.isInteger(airtimeAmountNaira) || airtimeAmountNaira <= 0) {
         setCheckoutStatus("Please enter a valid whole Naira airtime amount.", "error");
         return;
       }
+    }
+    if (isDataBundle && !dataPlanSlug) {
+      setCheckoutStatus("Please select a data bundle plan.", "error");
+      return;
     }
 
     const buyBtn = document.querySelector?.(`[data-store-buy="${CSS?.escape ? CSS.escape(productSlug) : productSlug}"]`) || null;
@@ -1121,11 +1378,12 @@
     try {
       const { data: orderData, error: orderErr } = await client.functions.invoke("store-create-order", {
         body: {
-          product_slug: product.slug,
+          product_slug: isDataBundle ? dataPlanSlug : product.slug,
           quantity: 1,
           delivery_email: deliveryEmail,
           ...(jambProfileCode ? { jamb_profile_code: jambProfileCode } : {}),
           ...(isAirtime ? { customer_phone: customerPhone, airtime_amount_naira: airtimeAmountNaira } : {}),
+          ...(isDataBundle ? { customer_phone: customerPhone } : {}),
         },
       });
 
@@ -1170,7 +1428,9 @@
           setCheckoutStatus(
             isAirtime
               ? "Payment received. Delivering your airtime top-up..."
-              : "Payment received. Verifying and preparing your PIN...",
+              : isDataBundle
+                ? "Payment received. Delivering your data bundle..."
+                : "Payment received. Verifying and preparing your PIN...",
             "info"
           );
 
@@ -1194,14 +1454,18 @@
               setCheckoutStatus(
                 isAirtime
                   ? `Airtime top-up Successful for ${orderData.order_reference}. Recorded in My Orders & Transaction History below.`
-                  : `Payment confirmed for ${orderData.order_reference}. Tap "View PIN" in My Orders & PINs below.`,
+                  : isDataBundle
+                    ? `Data bundle Successful for ${orderData.order_reference}. Recorded in My Orders & Transaction History below.`
+                    : `Payment confirmed for ${orderData.order_reference}. Tap "View PIN" in My Orders & PINs below.`,
                 "success"
               );
             } else {
               setCheckoutStatus(
                 isAirtime
                   ? `Payment received for ${orderData.order_reference} — Processing your airtime top-up. Refresh My Orders & Transaction History shortly.`
-                  : `Payment confirmed for ${orderData.order_reference} — Preparing your PIN. Refresh My Orders & PINs shortly.`,
+                  : isDataBundle
+                    ? `Payment received for ${orderData.order_reference} — Processing your data bundle. Refresh My Orders & Transaction History shortly.`
+                    : `Payment confirmed for ${orderData.order_reference} — Preparing your PIN. Refresh My Orders & PINs shortly.`,
                 "info"
               );
             }

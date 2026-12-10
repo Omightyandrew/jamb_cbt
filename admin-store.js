@@ -45,6 +45,11 @@
     return String(Math.round(Number(kobo || 0) / 100));
   }
 
+  function koboToDecimalNaira(kobo) {
+    const n = Number(kobo || 0) / 100;
+    return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "");
+  }
+
   function inputNairaToKobo(val) {
     const num = Number(val);
     if (!Number.isFinite(num) || num < 0) return null;
@@ -244,8 +249,18 @@
     if (threshEl) threshEl.value = koboToInputNaira(adm.low_balance_threshold_kobo || 0);
   }
 
-  function isAirtimeProduct(p) {
+  function isDataBundleProduct(p) {
     if (!p) return false;
+    const cat = String(p.category || "").trim().toLowerCase();
+    if (cat === "data_bundle") return true;
+    const slug = String(p.slug || "").trim().toLowerCase();
+    if (slug.startsWith("data-")) return true;
+    const sid = String(p.admin_config?.vtpass_service_id || "").trim().toLowerCase();
+    return ["mtn-data", "airtel-data", "glo-data", "etisalat-data"].includes(sid);
+  }
+
+  function isAirtimeProduct(p) {
+    if (!p || isDataBundleProduct(p)) return false;
     const cat = String(p.category || "").trim().toLowerCase();
     if (cat === "airtime") return true;
     const slug = String(p.slug || "").trim().toLowerCase();
@@ -277,11 +292,85 @@
       return;
     }
 
-    tbody.innerHTML = storeState.products
+    const filterVal = String(document.getElementById("storeProductFilter")?.value || "").trim();
+    const visibleProducts = storeState.products.filter((p) => {
+      if (!filterVal) return true;
+      if (filterVal === "exam") {
+        return !isAirtimeProduct(p) && !isDataBundleProduct(p);
+      }
+      if (filterVal === "airtime") return isAirtimeProduct(p);
+      if (filterVal === "data_bundle") return isDataBundleProduct(p);
+      if (filterVal.startsWith("data:")) {
+        const net = filterVal.slice(5);
+        return isDataBundleProduct(p) && String(p.data_network || "").toLowerCase() === net;
+      }
+      return true;
+    });
+
+    if (!visibleProducts.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-payments">No products match the selected filter.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = visibleProducts
       .map((p) => {
         const cfg = p.admin_config || {};
         const isAirtime = isAirtimeProduct(p);
+        const isDataBundle = isDataBundleProduct(p);
         const durationLabel = p.premium_plan_days ? `${p.premium_plan_days} days` : "None";
+
+        if (isDataBundle) {
+          const markupType = cfg.markup_type === "percent" ? "percent" : "fixed";
+          const rawMarkupVal = Number(cfg.markup_value || 0);
+          const displayMarkupVal =
+            markupType === "percent" ? rawMarkupVal : koboToDecimalNaira(rawMarkupVal);
+          const costKobo = Number(cfg.provider_cost_kobo || 0);
+          const overrideKobo = Number(p.selling_price_kobo || 0);
+          const autoKobo =
+            overrideKobo > 0
+              ? overrideKobo
+              : costKobo +
+                (markupType === "percent"
+                  ? Math.round((costKobo * rawMarkupVal) / 100)
+                  : Math.round(rawMarkupVal));
+          const metaParts = [p.data_network?.toUpperCase(), p.data_size_label, p.data_validity_label].filter(Boolean);
+          return `
+            <tr data-product-row="${escapeHtml(p.id)}" data-product-category="data_bundle">
+              <td>
+                <strong>${escapeHtml(p.name)}</strong>
+                <div style="font-size:11px;color:#637169;">${escapeHtml(p.slug)}${metaParts.length ? " · " + escapeHtml(metaParts.join(" · ")) : ""}</div>
+              </td>
+              <td>
+                <div style="display:grid;gap:4px;">
+                  <label style="font-size:10px;color:#475569;margin:0;">Override ₦ (0=Auto)
+                    <input type="number" min="0" step="0.01" class="store-inp-price" value="${escapeHtml(koboToDecimalNaira(overrideKobo))}" style="width:82px;">
+                  </label>
+                  <div style="display:flex;gap:4px;align-items:center;">
+                    <select class="store-inp-markup-type" style="width:74px;">
+                      <option value="fixed" ${markupType === "fixed" ? "selected" : ""}>₦ Fixed</option>
+                      <option value="percent" ${markupType === "percent" ? "selected" : ""}>% Pct</option>
+                    </select>
+                    <input type="number" min="0" step="0.01" class="store-inp-markup-val" value="${escapeHtml(String(displayMarkupVal))}" style="width:68px;">
+                  </div>
+                  <div style="font-size:10px;color:#006b40;font-weight:700;">Student Total: ${escapeHtml(formatKobo(autoKobo))}</div>
+                </div>
+              </td>
+              <td><input type="number" min="0" step="0.01" class="store-inp-cost" value="${escapeHtml(koboToDecimalNaira(costKobo))}" style="width:88px;"></td>
+              <td><input type="text" class="store-inp-sid" value="${escapeHtml(cfg.vtpass_service_id || "")}" disabled style="width:95px;background:#f1f5f9;"></td>
+              <td><input type="text" class="store-inp-vid" value="${escapeHtml(cfg.vtpass_variation_code || "")}" disabled style="width:115px;background:#f1f5f9;"></td>
+              <td>
+                <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:600;">
+                  <input type="checkbox" class="store-inp-active" ${p.is_active ? "checked" : ""} style="width:auto;">
+                  <span class="payment-badge ${p.is_active ? "active" : "pending"}">${p.is_active ? "On Sale" : "Paused"}</span>
+                </label>
+              </td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="payment-action" data-toggle-product-active="${escapeHtml(p.id)}" data-next-active="${p.is_active ? "false" : "true"}" style="background:${p.is_active ? "#b45309" : "#008751"}!important;">${p.is_active ? "Pause Sales" : "Resume Sales"}</button>
+                <button type="button" class="payment-action" data-save-product="${escapeHtml(p.id)}">Save Changes</button>
+              </td>
+            </tr>
+          `;
+        }
 
         if (isAirtime) {
           const markupType = cfg.markup_type === "percent" ? "percent" : "fixed";
@@ -594,7 +683,17 @@
 
     if (nextActive) {
       const product = storeState.products.find((p) => String(p.id) === String(productId));
-      if (!isAirtimeProduct(product)) {
+      if (isDataBundleProduct(product)) {
+        const costKobo = Number(product?.admin_config?.provider_cost_kobo || 0);
+        const overrideKobo = Number(product?.selling_price_kobo || 0);
+        if (costKobo <= 0 && overrideKobo <= 0) {
+          setProductStatusMessage(
+            "Provider cost or selling price must be greater than ₦0 before enabling sales.",
+            true
+          );
+          return;
+        }
+      } else if (!isAirtimeProduct(product)) {
         const savedPriceKobo = Number(product?.selling_price_kobo);
         const priceInputEl = row?.querySelector(".store-inp-price");
         const inputPriceKobo = priceInputEl ? inputNairaToKobo(priceInputEl.value) : savedPriceKobo;
@@ -650,12 +749,42 @@
     const prevLabel = saveBtn ? saveBtn.textContent : "Save Changes";
 
     const product = storeState.products.find((p) => String(p.id) === String(productId));
-    const isAirtime = row.getAttribute("data-product-category") === "airtime" || isAirtimeProduct(product);
+    const rowCat = row.getAttribute("data-product-category");
+    const isAirtime = rowCat === "airtime" || isAirtimeProduct(product);
+    const isDataBundle = rowCat === "data_bundle" || isDataBundleProduct(product);
     const vtpassServiceId = String(row.querySelector(".store-inp-sid")?.value || "").trim() || null;
     const isActive = Boolean(row.querySelector(".store-inp-active")?.checked);
 
     let updatePayload;
-    if (isAirtime) {
+    if (isDataBundle) {
+      const sellingPriceKobo = inputNairaToKobo(row.querySelector(".store-inp-price")?.value ?? 0);
+      const providerCostKobo = inputNairaToKobo(row.querySelector(".store-inp-cost")?.value ?? 0);
+      const markupType = row.querySelector(".store-inp-markup-type")?.value === "percent" ? "percent" : "fixed";
+      const rawMarkup = Number(row.querySelector(".store-inp-markup-val")?.value ?? 0);
+
+      if (sellingPriceKobo === null || providerCostKobo === null || providerCostKobo <= 0) {
+        setProductStatusMessage("Provider cost must be greater than ₦0, and override price must be ₦0 or higher.", true);
+        return;
+      }
+      if (!Number.isFinite(rawMarkup) || rawMarkup < 0) {
+        setProductStatusMessage("Please enter a valid markup value (0 or higher).", true);
+        return;
+      }
+      if (sellingPriceKobo > 0 && sellingPriceKobo < providerCostKobo) {
+        setProductStatusMessage("Manual selling price cannot be below provider cost.", true);
+        return;
+      }
+      const markupValue = markupType === "percent" ? rawMarkup : Math.round(rawMarkup * 100);
+      updatePayload = {
+        action: "update_product",
+        product_id: productId,
+        selling_price_kobo: sellingPriceKobo,
+        provider_cost_kobo: providerCostKobo,
+        markup_type: markupType,
+        markup_value: markupValue,
+        is_active: isActive,
+      };
+    } else if (isAirtime) {
       const markupType = row.querySelector(".store-inp-markup-type")?.value === "percent" ? "percent" : "fixed";
       const rawMarkup = Number(row.querySelector(".store-inp-markup-val")?.value ?? 0);
       if (!Number.isFinite(rawMarkup) || rawMarkup < 0) {
@@ -805,9 +934,38 @@
     }
   }
 
+  async function syncDataCatalog() {
+    const btn = document.getElementById("syncDataCatalogBtn");
+    const prevLabel = btn ? btn.textContent : "↻ Sync VTpass Data Catalogue";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Syncing...";
+    }
+    setProductStatusMessage("Syncing Data Bundle catalogue from VTpass...");
+    try {
+      const res = await invokeAdminAction({ action: "sync_data_catalog" });
+      await loadExamStoreAdmin();
+      const missingCount = Array.isArray(res.missing_from_provider) ? res.missing_from_provider.length : 0;
+      const errCount = Array.isArray(res.network_errors) ? res.network_errors.length : 0;
+      setProductStatusMessage(
+        `Sync complete: ${Number(res.updated_count || 0)} updated, ${Number(res.inserted_count || 0)} new (inactive), ${missingCount} missing from provider${errCount ? `, ${errCount} network errors` : ""}.`,
+        errCount > 0
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not sync VTpass Data Catalogue.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
   window.examStoreAdmin = {
     load: loadExamStoreAdmin,
     saveSettings: saveStoreSettings,
+    renderProducts: renderProductsTable,
+    syncDataCatalog,
     renderOrders: renderOrdersTable,
     onOrderSearchInput,
     searchOrders: searchOrdersFromBackend,

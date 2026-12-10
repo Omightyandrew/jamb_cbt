@@ -411,7 +411,8 @@
     color: #123025;
 }
 
-.ep-checkout-field input {
+.ep-checkout-field input,
+.ep-checkout-field select {
     width: 100%;
     box-sizing: border-box;
     padding: 10px 12px;
@@ -422,7 +423,8 @@
     background: #ffffff;
 }
 
-.ep-checkout-field input:focus {
+.ep-checkout-field input:focus,
+.ep-checkout-field select:focus {
     outline: 2px solid #008751;
     border-color: #008751;
 }

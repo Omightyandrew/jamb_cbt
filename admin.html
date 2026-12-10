@@ -2015,14 +2015,27 @@ Reports are calculated from your existing Supabase tables.
   </div>
 
   <h4 style="margin:0 0 10px;font-size:14px;">Products, Pricing &amp; VTpass Mappings</h4>
+  <div class="subscription-toolbar" style="grid-template-columns:1fr auto;margin-bottom:10px;">
+    <select id="storeProductFilter" onchange="window.examStoreAdmin?.renderProducts?.()">
+      <option value="">All Categories</option>
+      <option value="exam">JAMB, WAEC &amp; Bundles</option>
+      <option value="airtime">Airtime VTU</option>
+      <option value="data_bundle">Data Bundles (All Networks)</option>
+      <option value="data:mtn">Data Bundles — MTN</option>
+      <option value="data:airtel">Data Bundles — Airtel</option>
+      <option value="data:glo">Data Bundles — Glo</option>
+      <option value="data:etisalat">Data Bundles — 9mobile</option>
+    </select>
+    <button type="button" id="syncDataCatalogBtn" onclick="window.examStoreAdmin?.syncDataCatalog?.()">↻ Sync VTpass Data Catalogue</button>
+  </div>
   <p id="examStoreProductStatusMsg" style="margin:0 0 10px;font-size:12px;font-weight:700;"></p>
   <div class="payment-table-wrap" style="margin-bottom:18px;">
     <table class="payment-table">
       <thead>
         <tr>
           <th>Product</th>
-          <th>Student Price (₦)</th>
-          <th>VTpass Cost (₦)</th>
+          <th>Student Price / Markup</th>
+          <th>VTpass Cost / Limits</th>
           <th>VTpass Service ID</th>
           <th>VTpass Variation Code</th>
           <th>Sales Status</th>
@@ -10062,7 +10075,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js"></script>
+<script src="admin-store.js?v=20261210"></script>
 
 </body>
 </html>
