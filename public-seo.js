@@ -61,6 +61,13 @@
     ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "lightbulb"]
   ];
 
+  var servicesNavigation = [
+    ["Airtime Recharge", "/airtime-recharge/", "phone"],
+    ["Data Bundles", "/data-bundles/", "wifi"],
+    ["WAEC Result Checker PIN", "/waec-result-checker-pin/", "ticket"],
+    ["JAMB ePIN", "/jamb-epin/", "jamb"]
+  ];
+
   var desktopNavigation = [
     ["Home", "/", "home"],
     ["JAMB", "/jamb/", "book"],
@@ -71,6 +78,10 @@
     ["UTME Challenge 2027", "/weekly-utme-challenge/", "challenge"],
     ["AI Tutor", "/ai-tutor/", "sparkle"],
     ["Articles & Resources", "/articles/", "book"],
+    ["Airtime Recharge", "/airtime-recharge/", "phone"],
+    ["Data Bundles", "/data-bundles/", "wifi"],
+    ["WAEC Result Checker PIN", "/waec-result-checker-pin/", "ticket"],
+    ["JAMB ePIN", "/jamb-epin/", "jamb"],
     ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "exam"],
     ["Download App", "/download/", "download"]
   ];
@@ -85,6 +96,9 @@
     arrow: '<path d="M4 12h15"/><path d="m13 5 7 7-7 7"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
     userPlus: '<circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0"/><path d="M19 8v6M16 11h6"/>',
+    phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
+    wifi: '<path d="M5 9a11 11 0 0 1 14 0"/><path d="M8 12a6.5 6.5 0 0 1 8 0"/><path d="M11 15a2 2 0 0 1 2 0"/><path d="M12 19h.01"/>',
+    ticket: '<path d="M2 9a2 2 0 0 0 0 4v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0 0-4V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z"/><path d="M13 2v2M13 6v2M13 10v2M13 14v2M13 18v2"/>',
     graduation: '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
     jamb: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>',
     waec: '<path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/><path d="m9.5 12 2 2 3.5-4"/>',
@@ -207,6 +221,7 @@
             mobileDropdownMarkup("seo-mobile-panel-study", "Study", "graduation", studyNavigation, currentPath) +
             mobileDropdownMarkup("seo-mobile-panel-practice", "Practice & Test", "practice", practiceNavigation, currentPath) +
             mobileDropdownMarkup("seo-mobile-panel-explore", "Explore", "explore", exploreNavigation, currentPath) +
+            mobileDropdownMarkup("seo-mobile-panel-services", "Services", "ticket", servicesNavigation, currentPath) +
             mobileLinkMarkup(["Download App", "/download/", "download"], currentPath, "seo-mobile-nav__row seo-mobile-nav__row--download") +
           "</div>" +
         "</nav>" +
@@ -524,7 +539,12 @@
               '<li><a href="/daily-challenge/">Daily Challenge</a></li>' +
               '<li><a href="/novels/">Literature Library</a></li>' +
             "</ul></div>" +
-            '<div><h2>Resources</h2><ul>' +
+            '<div><h2>Services</h2><ul>' +
+              '<li><a href="/airtime-recharge/">Airtime Recharge</a></li>' +
+              '<li><a href="/data-bundles/">Data Bundles</a></li>' +
+              '<li><a href="/waec-result-checker-pin/">WAEC Result Checker PIN</a></li>' +
+              '<li><a href="/jamb-epin/">JAMB ePIN</a></li>' +
+            "</ul><h2>Resources</h2><ul>" +
               '<li><a href="/jamb/cbt/">JAMB CBT Practice</a></li>' +
               '<li><a href="/jamb/syllabus/">JAMB Syllabus</a></li>' +
               '<li><a href="/jamb/practice-questions/">Practice Questions</a></li>' +
