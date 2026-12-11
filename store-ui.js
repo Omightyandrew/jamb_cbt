@@ -126,6 +126,9 @@
   ];
 
   let activeTab = "education";
+  let activeServiceCategory = null;
+  let historyReturnCategory = null;
+  let activeHistoryFilter = "all";
   let storeSettings = null;
   let activeProductsBySlug = new Map();
   let activeProductsById = new Map();
@@ -138,6 +141,30 @@
   let storeLoaded = false;
   let checkoutInFlight = false;
   let checkoutStatusState = null;
+  let storeToastTimer = null;
+
+  function showStoreToast(message) {
+    if (typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
+      setCheckoutStatus(message, "error");
+      return;
+    }
+    let toast = document.getElementById("epStoreToast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "epStoreToast";
+      toast.className = "ep-store-toast";
+      toast.setAttribute("role", "status");
+      toast.setAttribute("aria-live", "polite");
+      document.body.appendChild(toast);
+    }
+    toast.textContent = String(message || "");
+    toast.classList.add("is-visible");
+    if (storeToastTimer) clearTimeout(storeToastTimer);
+    storeToastTimer = setTimeout(() => {
+      toast.classList.remove("is-visible");
+      storeToastTimer = null;
+    }, 4000);
+  }
 
   function setCheckoutStatus(message, tone = "info") {
     checkoutStatusState = message ? { message, tone } : null;
@@ -219,8 +246,43 @@
     return window.supabaseClient || null;
   }
 
+  const ICON_PHONE = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><line x1="10" y1="18" x2="14" y2="18"/></svg>`;
+  const ICON_WIFI = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.5 16.05a6 6 0 0 1 7 0"/><path d="M2 9a15 15 0 0 1 20 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>`;
+  const ICON_TICKET = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V9z"/><line x1="12" y1="7" x2="12" y2="17" stroke-dasharray="2 2"/></svg>`;
+  const ICON_GIFT = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>`;
+  const ICON_SIM = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2h7l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><rect x="8" y="11" width="8" height="6" rx="1"/></svg>`;
+  const ICON_CAP = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.5v4c0 1.5 2.7 3 6 3s6-1.5 6-3v-4"/></svg>`;
+  const ICON_DOC = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+  const ICON_STAR = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+
+  const SERVICE_CATEGORIES = [
+    { id: "airtime", label: "Airtime", icon: ICON_PHONE },
+    { id: "data", label: "Data", icon: ICON_WIFI },
+    { id: "exam_pins", label: "Exam Pins", icon: ICON_TICKET },
+    { id: "bundles", label: "Bundles", icon: ICON_GIFT },
+  ];
+
+  const SERVICE_TILE_META = {
+    "airtime-mtn": { label: "MTN", icon: ICON_SIM },
+    "airtime-airtel": { label: "Airtel", icon: ICON_SIM },
+    "airtime-glo": { label: "Glo", icon: ICON_SIM },
+    "airtime-9mobile": { label: "9mobile", icon: ICON_SIM },
+    "data-bundle-mtn": { label: "MTN", icon: ICON_WIFI },
+    "data-bundle-airtel": { label: "Airtel", icon: ICON_WIFI },
+    "data-bundle-glo": { label: "Glo", icon: ICON_WIFI },
+    "data-bundle-etisalat": { label: "9mobile", icon: ICON_WIFI },
+    "jamb-utme-epin-no-mock": { label: "JAMB (No Mock)", icon: ICON_CAP },
+    "jamb-utme-epin-with-mock": { label: "JAMB (With Mock)", icon: ICON_TICKET },
+    "waec-result-checker-pin": { label: "WAEC PIN", icon: ICON_DOC },
+    "jamb-epin-premium-30-days": { label: "JAMB + 30-Day Premium", icon: ICON_STAR },
+    "jamb-epin-premium-365-days": { label: "JAMB + 365-Day Premium", icon: ICON_GIFT },
+  };
+
   function setActiveDashboardSection(section) {
     activeTab = section === "services" ? "services" : "education";
+    activeServiceCategory = null;
+    historyReturnCategory = null;
+    activeHistoryFilter = "all";
     const track = document.getElementById("dashboardPagerTrack");
     const eduPanel = document.getElementById("educationPanel");
     const svcPanel = document.getElementById("servicesPanel");
@@ -229,6 +291,9 @@
 
     if (track) {
       track.classList.toggle("is-services", activeTab === "services");
+    }
+    if (typeof document !== "undefined") {
+      document.body?.classList?.toggle("is-services-active", activeTab === "services");
     }
     if (eduPanel) {
       eduPanel.classList.toggle("is-inactive", activeTab !== "education");
@@ -241,9 +306,26 @@
     if (eduTab) eduTab.setAttribute("aria-selected", activeTab === "education" ? "true" : "false");
     if (svcTab) svcTab.setAttribute("aria-selected", activeTab === "services" ? "true" : "false");
 
-    if (activeTab === "services" && !storeLoaded) {
-      loadExamStoreData();
+    if (activeTab === "services") {
+      if (!storeLoaded) {
+        loadExamStoreData();
+      } else {
+        renderServicesPanel({});
+      }
     }
+  }
+
+  function setActiveServiceCategory(category) {
+    if (category === "history") {
+      if (activeServiceCategory !== "history") {
+        historyReturnCategory = activeServiceCategory;
+        activeHistoryFilter = "all";
+      }
+      activeServiceCategory = "history";
+    } else {
+      activeServiceCategory = category || null;
+    }
+    renderServicesPanel({});
   }
 
   function bindPagerEvents() {
@@ -533,63 +615,103 @@
     return merged;
   }
 
-  function renderProductCard(product, isPaused) {
-    const isBundle = product.category === "bundle" && product.premium_plan_days;
+  function getCategoryProducts(category, products) {
+    if (category === "airtime") {
+      return products.filter((p) => p.category === "airtime");
+    }
+    if (category === "data") {
+      return products.filter((p) => p.category === "data_bundle_network");
+    }
+    if (category === "exam_pins") {
+      return products.filter((p) => p.category === "jamb_epin" || p.category === "waec_pin");
+    }
+    if (category === "bundles") {
+      return products.filter((p) => p.category === "bundle");
+    }
+    return [];
+  }
+
+  function renderServiceTile(product, isPaused) {
     const isAirtime = product.category === "airtime";
     const isDataBundle = product.category === "data_bundle_network";
     const isAvailable = product.available && !isPaused;
     const checkoutAllowed = isAvailable && STORE_CHECKOUT_ENABLED;
+    const meta = SERVICE_TILE_META[product.slug] || {};
+    const tileLabel = meta.label || product.name;
+    const tileIcon = meta.icon || (isAirtime ? ICON_SIM : isDataBundle ? ICON_WIFI : product.category === "bundle" ? ICON_GIFT : ICON_TICKET);
 
-    let priceHtml = "";
-    if (product.available) {
-      if (isAirtime) {
-        const minN = Number(product.min_naira || 5);
-        const maxN = Number(product.max_naira || 200000);
-        priceHtml = `<span class="ep-store-price">₦${minN.toLocaleString("en-NG")} – ₦${maxN.toLocaleString("en-NG")}</span>`;
-      } else if (isDataBundle) {
-        priceHtml = product.min_plan_kobo
-          ? `<span class="ep-store-price">From ${escapeHtml(formatKoboToNaira(product.min_plan_kobo))}</span>`
-          : `<span class="ep-store-price">${Number(product.plans?.length || 0)} plans</span>`;
-      } else {
-        priceHtml = `<span class="ep-store-price">${escapeHtml(formatKoboToNaira(product.selling_price_kobo))}</span>`;
-      }
+    let statusText = "";
+    if (isPaused) {
+      statusText = "Paused";
+    } else if (!product.available) {
+      statusText = "Unavailable";
     }
-
-    let badgeHtml = isAvailable
-      ? `<span class="ep-store-badge is-available">Available</span>`
-      : product.pricingUnavailable
-        ? `<span class="ep-store-badge is-unavailable">Pricing unavailable</span>`
-        : `<span class="ep-store-badge is-unavailable">Temporarily unavailable</span>`;
-
-    if (isBundle) {
-      badgeHtml += `<span class="ep-store-badge is-bundle">+${Number(product.premium_plan_days)} Days Premium</span>`;
-    }
-
-    const buttonLabel = !product.available
-      ? "Unavailable"
-      : isPaused
-        ? "Store Paused"
-        : !STORE_CHECKOUT_ENABLED
-          ? "Coming Soon"
-          : "Buy Now";
 
     return `
-      <article class="ep-store-card ${isAvailable ? "" : "is-unavailable"}">
-        <div class="ep-store-card-top">
-          <div class="ep-store-badges">${badgeHtml}</div>
-          <h4>${escapeHtml(product.name)}</h4>
-          <p>${escapeHtml(product.description)}</p>
+      <button
+        type="button"
+        class="ep-service-tile ${isAvailable ? "" : "is-unavailable"}"
+        data-store-buy="${escapeHtml(product.slug)}"
+        ${checkoutAllowed ? "" : 'aria-disabled="true"'}
+      >
+        <span class="ep-service-tile-icon" aria-hidden="true">${tileIcon}</span>
+        <span class="ep-service-tile-name">${escapeHtml(tileLabel)}</span>
+        ${statusText ? `<span class="ep-tile-status">${escapeHtml(statusText)}</span>` : ""}
+      </button>
+    `;
+  }
+
+  function renderServiceCategoryGrid(products) {
+    return `
+      <div class="ep-services-home-head">
+        <span class="ep-services-home-title">Services</span>
+        <button type="button" class="ep-history-link" data-open-history="true">History</button>
+      </div>
+      <div class="ep-opay-card">
+        <div class="ep-service-categories" role="list" aria-label="Service categories">
+          ${SERVICE_CATEGORIES.map((cat) => {
+            const catItems = getCategoryProducts(cat.id, products || []);
+            const hasAvailable = catItems.some((p) => p.available);
+            return `
+              <button
+                type="button"
+                class="ep-service-cat-tile"
+                data-service-category="${escapeHtml(cat.id)}"
+              >
+                <span class="ep-service-cat-icon" aria-hidden="true">${cat.icon}</span>
+                <span class="ep-service-cat-label">${escapeHtml(cat.label)}</span>
+                ${!hasAvailable ? `<span class="ep-tile-status">Unavailable</span>` : ""}
+              </button>
+            `;
+          }).join("")}
         </div>
-        <div class="ep-store-card-foot">
-          ${priceHtml}
-          <button
-            type="button"
-            class="ep-store-btn"
-            data-store-buy="${escapeHtml(product.slug)}"
-            ${checkoutAllowed ? "" : "disabled"}
-          >${escapeHtml(buttonLabel)}</button>
+      </div>
+    `;
+  }
+
+  function renderServiceSubpage(category, products, isPaused) {
+    const catMeta = SERVICE_CATEGORIES.find((c) => c.id === category) || {
+      id: category,
+      label: "Services",
+    };
+
+    const items = getCategoryProducts(category, products);
+
+    return `
+      <section class="ep-service-subpage" aria-label="${escapeHtml(catMeta.label)}">
+        <div class="ep-subpage-head">
+          <div class="ep-subpage-head-left">
+            <button type="button" class="ep-back-btn" id="servicesBackBtn">← Back</button>
+            <h3>${escapeHtml(catMeta.label)}</h3>
+          </div>
+          <button type="button" class="ep-history-link" data-open-history="true">History</button>
         </div>
-      </article>
+        <div class="ep-opay-card">
+          <div class="ep-service-tiles-grid">
+            ${items.map((p) => renderServiceTile(p, isPaused)).join("")}
+          </div>
+        </div>
+      </section>
     `;
   }
 
@@ -684,90 +806,299 @@
     };
   }
 
-  function renderOrdersSection() {
+  function formatOrderDateHeading(iso) {
+    if (!iso) return "Other";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    const now = new Date();
+    const todayKey = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const orderKey = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const diffDays = Math.round((todayKey - orderKey) / 86400000);
+    if (diffDays === 0) return "Today";
+    if (diffDays === 1) return "Yesterday";
+    return d.toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function formatOrderTime(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", hour12: true });
+  }
+
+  function getOrderAmountPaidKobo(order) {
+    return order.total_amount_charged_kobo !== null &&
+      order.total_amount_charged_kobo !== undefined &&
+      Number(order.total_amount_charged_kobo) > 0
+      ? order.total_amount_charged_kobo
+      : order.product_amount_kobo;
+  }
+
+  function getShortOrderStatus(order) {
+    const paymentStatus = String(order.payment_status || "").toLowerCase();
+    const fulfilmentStatus = String(order.fulfilment_status || "").toLowerCase();
+    const { kind } = classifyOrderKind(order);
+
+    if (paymentStatus === "paid" && fulfilmentStatus === "fulfilled") {
+      return { label: kind === "pin" ? "PIN Ready" : "Successful", cls: "is-success" };
+    }
+    if (
+      paymentStatus === "failed" ||
+      (paymentStatus === "paid" && fulfilmentStatus === "vending_failed")
+    ) {
+      return { label: "Failed", cls: "is-failed" };
+    }
+    return { label: "Processing", cls: "is-pending" };
+  }
+
+  function getOrderFilterCategory(order) {
+    const { kind } = classifyOrderKind(order);
+    if (kind === "airtime") return "airtime";
+    if (kind === "data_bundle") return "data";
+    return "exam_pins";
+  }
+
+  function getOrderDisplayTitle(order, matchedProd, kind) {
+    if (kind === "data_bundle") {
+      const meta = formatDataBundleOrderMeta(order, matchedProd);
+      if (
+        meta.network &&
+        !String(order.product_name_snapshot || "").toLowerCase().includes(meta.network.toLowerCase())
+      ) {
+        return `${meta.network} — ${order.product_name_snapshot}`;
+      }
+    }
+    return order.product_name_snapshot;
+  }
+
+  function renderHistoryPage() {
+    const chips = [
+      { id: "all", label: "All" },
+      { id: "airtime", label: "Airtime" },
+      { id: "data", label: "Data" },
+      { id: "exam_pins", label: "Exam Pins" },
+    ];
+
+    const filtered =
+      activeHistoryFilter === "all"
+        ? studentOrders
+        : studentOrders.filter((o) => getOrderFilterCategory(o) === activeHistoryFilter);
+
+    let listBodyHtml = "";
     if (!studentOrders.length) {
-      return `<p class="ep-order-empty">You have not made any Exam Store or Airtime purchases yet.</p>`;
+      listBodyHtml = `
+        <div class="ep-opay-card">
+          <p class="ep-order-empty">You have not made any Exam Store, Airtime, or Data purchases yet.</p>
+        </div>
+      `;
+    } else if (!filtered.length) {
+      listBodyHtml = `
+        <div class="ep-opay-card">
+          <p class="ep-order-empty">No orders found for this filter.</p>
+        </div>
+      `;
+    } else {
+      const groups = [];
+      const groupsByHeading = new Map();
+      for (const o of filtered) {
+        const heading = formatOrderDateHeading(o.created_at);
+        let list = groupsByHeading.get(heading);
+        if (!list) {
+          list = [];
+          groupsByHeading.set(heading, list);
+          groups.push({ heading, orders: list });
+        }
+        list.push(o);
+      }
+
+      listBodyHtml = `
+        ${groups
+          .map(
+            (g) => `
+              <div class="ep-history-date-group">
+                <div class="ep-history-date-label">${escapeHtml(g.heading)}</div>
+                <div class="ep-opay-card ep-history-card">
+                  <div class="ep-history-list">
+                    ${g.orders
+                      .map((o) => {
+                        const { kind, product: matchedProd } = classifyOrderKind(o);
+                        const titleText = getOrderDisplayTitle(o, matchedProd, kind);
+                        const amountPaidKobo = getOrderAmountPaidKobo(o);
+                        const shortStatus = getShortOrderStatus(o);
+                        const extraDataAttr =
+                          kind === "data_bundle"
+                            ? `data-data-order-ref="${escapeHtml(o.order_reference)}"`
+                            : kind === "airtime"
+                              ? `data-airtime-order-ref="${escapeHtml(o.order_reference)}"`
+                              : "";
+                        return `
+                          <button
+                            type="button"
+                            class="ep-history-row"
+                            data-order-details="${escapeHtml(o.id)}"
+                            ${extraDataAttr}
+                          >
+                            <div class="ep-history-row-left">
+                              <strong>${escapeHtml(titleText)}</strong>
+                              <span>${escapeHtml(formatOrderTime(o.created_at))}</span>
+                            </div>
+                            <div class="ep-history-row-right">
+                              <strong>${escapeHtml(formatKoboToNaira(amountPaidKobo))}</strong>
+                              <span class="ep-history-status ${shortStatus.cls}">${escapeHtml(shortStatus.label)}</span>
+                            </div>
+                          </button>
+                        `;
+                      })
+                      .join("")}
+                  </div>
+                </div>
+              </div>
+            `
+          )
+          .join("")}
+        <p class="ep-history-note">Showing your last 20 orders.</p>
+      `;
     }
 
     return `
-      <div class="ep-orders-list">
-        ${studentOrders
-          .map((o) => {
-            const isPaid = o.payment_status === "paid";
-            const isFulfilled = isPaid && o.fulfilment_status === "fulfilled";
-            const { kind, product: matchedProd } = classifyOrderKind(o);
-            const statusLabel = formatStudentOrderStatus(o);
-
-            if (kind === "data_bundle" || kind === "airtime") {
-              const amountPaidKobo =
-                o.total_amount_charged_kobo !== null &&
-                o.total_amount_charged_kobo !== undefined &&
-                Number(o.total_amount_charged_kobo) > 0
-                  ? o.total_amount_charged_kobo
-                  : o.product_amount_kobo;
-              const statusBadgeStyle =
-                statusLabel === "Successful"
-                  ? "color:#006b40;font-weight:700;"
-                  : statusLabel === "Failed"
-                    ? "color:#b91c1c;font-weight:700;"
-                    : "color:#b45309;font-weight:700;";
-
-              if (kind === "data_bundle") {
-                const meta = formatDataBundleOrderMeta(o, matchedProd);
-                const titleText =
-                  meta.network && !String(o.product_name_snapshot || "").toLowerCase().includes(meta.network.toLowerCase())
-                    ? `${meta.network} — ${o.product_name_snapshot}`
-                    : o.product_name_snapshot;
-                const detailParts = [];
-                if (meta.network) detailParts.push(`Network: ${meta.network}`);
-                if (meta.dataSize) detailParts.push(`Data: ${meta.dataSize}`);
-                if (meta.validity) detailParts.push(`Validity: ${meta.validity}`);
-                detailParts.push(`Recipient: ${o.recipient_phone || "—"}`);
-                detailParts.push(`Plan Price: ${formatKoboToNaira(o.product_amount_kobo)}`);
-                detailParts.push(`Paid: ${formatKoboToNaira(amountPaidKobo)}`);
-
-                return `
-                  <div class="ep-order-row" data-data-order-ref="${escapeHtml(o.order_reference)}">
-                    <div class="ep-order-meta">
-                      <strong>${escapeHtml(titleText)}</strong>
-                      <span>${escapeHtml(detailParts.join(" · "))}</span>
-                      <span>Ref: ${escapeHtml(o.order_reference)} · Date: ${escapeHtml(formatOrderDate(o.created_at))}</span>
-                      <span>Status: <span style="${statusBadgeStyle}">${escapeHtml(statusLabel)}</span></span>
-                    </div>
-                  </div>
-                `;
-              }
-
+      <section class="ep-service-subpage" aria-label="Order History">
+        <div class="ep-subpage-head">
+          <div class="ep-subpage-head-left">
+            <button type="button" class="ep-back-btn" id="historyBackBtn">← Back</button>
+            <h3>History</h3>
+          </div>
+          <button type="button" class="ep-icon-refresh-btn" id="refreshStoreOrdersBtn" aria-label="Refresh orders" title="Refresh">↻</button>
+        </div>
+        <div class="ep-history-chips" role="tablist" aria-label="Filter order history">
+          ${chips
+            .map((c) => {
+              const isActive = activeHistoryFilter === c.id;
               return `
-                <div class="ep-order-row" data-airtime-order-ref="${escapeHtml(o.order_reference)}">
-                  <div class="ep-order-meta">
-                    <strong>${escapeHtml(o.product_name_snapshot)}</strong>
-                    <span>Recipient: ${escapeHtml(o.recipient_phone || "—")} · Face Value: ${escapeHtml(formatKoboToNaira(o.face_value_kobo || 0))} · Markup: ${escapeHtml(formatKoboToNaira(o.markup_kobo || 0))} · Paid: ${escapeHtml(formatKoboToNaira(amountPaidKobo))}</span>
-                    <span>Ref: ${escapeHtml(o.order_reference)} · Date: ${escapeHtml(formatOrderDate(o.created_at))}</span>
-                    <span>Status: <span style="${statusBadgeStyle}">${escapeHtml(statusLabel)}</span></span>
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  class="ep-history-chip ${isActive ? "is-active" : ""}"
+                  data-history-filter="${escapeHtml(c.id)}"
+                  aria-pressed="${isActive ? "true" : "false"}"
+                >${escapeHtml(c.label)}</button>
               `;
-            }
-
-            const actionHtml = isFulfilled
-              ? `<button type="button" class="ep-store-btn" data-store-view-pin="${escapeHtml(o.id)}">View PIN</button>`
-              : "";
-
-            return `
-              <div class="ep-order-row">
-                <div class="ep-order-meta">
-                  <strong>${escapeHtml(o.product_name_snapshot)}</strong>
-                  <span>Order Ref: ${escapeHtml(o.order_reference)} · ${escapeHtml(formatKoboToNaira(o.product_amount_kobo))}${o.delivery_email ? ` · Email: ${escapeHtml(o.delivery_email)}` : ""}</span>
-                  <span>${escapeHtml(statusLabel)}</span>
-                </div>
-                ${actionHtml}
-              </div>
-            `;
-          })
-          .join("")}
-      </div>
+            })
+            .join("")}
+        </div>
+        ${listBodyHtml}
+      </section>
     `;
+  }
+
+  function closeOrderDetailsModal() {
+    const modal = document.getElementById("storeOrderDetailsModal");
+    if (!modal) return;
+    modal.classList.remove("show");
+    modal.setAttribute("aria-hidden", "true");
+  }
+
+  function openOrderDetailsModal(orderId) {
+    const order = studentOrders.find((o) => String(o.id) === String(orderId));
+    if (!order || typeof document === "undefined" || !document.body || typeof document.createElement !== "function") {
+      return;
+    }
+
+    let modal = document.getElementById("storeOrderDetailsModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "storeOrderDetailsModal";
+      modal.className = "dashboard-modal-backdrop";
+      modal.setAttribute("aria-hidden", "true");
+      modal.innerHTML = `
+        <div class="dashboard-modal" role="dialog" aria-modal="true" aria-labelledby="storeOrderDetailsTitle">
+          <div class="dashboard-modal-head">
+            <div>
+              <h2 id="storeOrderDetailsTitle">Order Details</h2>
+              <p id="storeOrderDetailsSub"></p>
+            </div>
+            <button type="button" id="storeOrderDetailsCloseBtn" aria-label="Close">×</button>
+          </div>
+          <div id="storeOrderDetailsBody"></div>
+          <div class="ep-checkout-actions" style="margin-top:14px;">
+            <button type="button" class="ep-store-btn secondary" id="storeOrderDetailsDoneBtn">Close</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      modal.addEventListener("click", (event) => {
+        if (event.target === modal) closeOrderDetailsModal();
+      });
+      document.getElementById("storeOrderDetailsCloseBtn")?.addEventListener("click", closeOrderDetailsModal);
+      document.getElementById("storeOrderDetailsDoneBtn")?.addEventListener("click", closeOrderDetailsModal);
+    }
+
+    const { kind, product: matchedProd } = classifyOrderKind(order);
+    const titleText = getOrderDisplayTitle(order, matchedProd, kind);
+    const amountPaidKobo = getOrderAmountPaidKobo(order);
+    const fullStatus = formatStudentOrderStatus(order);
+    const shortStatus = getShortOrderStatus(order);
+    const isPaid = order.payment_status === "paid";
+    const isFulfilled = isPaid && order.fulfilment_status === "fulfilled";
+
+    const subEl = document.getElementById("storeOrderDetailsSub");
+    const bodyEl = document.getElementById("storeOrderDetailsBody");
+    if (subEl) subEl.textContent = titleText;
+
+    if (bodyEl) {
+      const rows = [
+        { label: "Status", valueHtml: `<span class="ep-history-status ${shortStatus.cls}">${escapeHtml(fullStatus)}</span>` },
+        { label: "Amount Paid", value: formatKoboToNaira(amountPaidKobo) },
+        { label: "Date & Time", value: formatOrderDate(order.created_at) },
+        { label: "Order Reference", value: order.order_reference },
+      ];
+
+      if (kind === "airtime") {
+        rows.push({ label: "Recipient Phone", value: order.recipient_phone || "—" });
+        rows.push({ label: "Face Value", value: formatKoboToNaira(order.face_value_kobo || 0) });
+        rows.push({ label: "Service Markup", value: formatKoboToNaira(order.markup_kobo || 0) });
+      } else if (kind === "data_bundle") {
+        const meta = formatDataBundleOrderMeta(order, matchedProd);
+        if (meta.network) rows.push({ label: "Network", value: meta.network });
+        if (meta.dataSize) rows.push({ label: "Data Size", value: meta.dataSize });
+        if (meta.validity) rows.push({ label: "Validity", value: meta.validity });
+        rows.push({ label: "Recipient Phone", value: order.recipient_phone || "—" });
+        rows.push({ label: "Plan Price", value: formatKoboToNaira(order.product_amount_kobo) });
+      } else if (order.recipient_phone) {
+        rows.push({ label: "Recipient Phone", value: order.recipient_phone });
+      }
+
+      if (order.delivery_email) {
+        rows.push({ label: "Delivery Email", value: order.delivery_email });
+      }
+
+      const viewPinHtml =
+        kind === "pin" && isFulfilled
+          ? `<button type="button" class="ep-store-btn" id="orderDetailsViewPinBtn" data-store-view-pin="${escapeHtml(order.id)}" style="width:100%;margin-top:12px;">View PIN</button>`
+          : "";
+
+      bodyEl.innerHTML = `
+        <div class="ep-order-detail-list">
+          ${rows
+            .map(
+              (r) => `
+                <div class="ep-order-detail-row">
+                  <span>${escapeHtml(r.label)}</span>
+                  <strong>${r.valueHtml || escapeHtml(r.value)}</strong>
+                </div>
+              `
+            )
+            .join("")}
+        </div>
+        ${viewPinHtml}
+      `;
+
+      document.getElementById("orderDetailsViewPinBtn")?.addEventListener("click", () => {
+        closeOrderDetailsModal();
+        openPinModal(order.id);
+      });
+    }
+
+    modal.classList.add("show");
+    modal.setAttribute("aria-hidden", "false");
   }
 
   function renderServicesPanel(state) {
@@ -807,10 +1138,6 @@
 
     const isPaused = storeSettings?.store_paused === true;
     const products = mergeCatalogSlots();
-    const jambProducts = products.filter((p) => p.category === "jamb_epin" || p.category === "bundle");
-    const waecProducts = products.filter((p) => p.category === "waec_pin");
-    const airtimeProducts = products.filter((p) => p.category === "airtime");
-    const dataBundleCards = products.filter((p) => p.category === "data_bundle_network");
 
     let bannersHtml = "";
     if (storeSettings?.announcement_enabled && storeSettings?.announcement_text) {
@@ -858,67 +1185,58 @@
           }
         </div>
 
-        <section class="ep-store-group" aria-label="JAMB Services">
-          <div class="ep-store-group-head">
-            <h3>JAMB Services</h3>
-            <span>You will need your 10-digit JAMB Profile Code</span>
-          </div>
-          <div class="ep-store-grid">
-            ${jambProducts.map((p) => renderProductCard(p, isPaused)).join("")}
-          </div>
-        </section>
-
-        <section class="ep-store-group" aria-label="WAEC Services">
-          <div class="ep-store-group-head">
-            <h3>WAEC Services</h3>
-            <span>WAEC Result Checker PIN and Serial Number</span>
-          </div>
-          <div class="ep-store-grid">
-            ${waecProducts.map((p) => renderProductCard(p, isPaused)).join("")}
-          </div>
-        </section>
-
-        <section class="ep-store-group" aria-label="Airtime Top-Up">
-          <div class="ep-store-group-head">
-            <h3>Airtime Top-Up</h3>
-            <span>Instant VTU recharge for MTN, Airtel, Glo, and 9mobile</span>
-          </div>
-          <div class="ep-store-grid">
-            ${airtimeProducts.map((p) => renderProductCard(p, isPaused)).join("")}
-          </div>
-        </section>
-
-        <section class="ep-store-group" aria-label="Data Bundles">
-          <div class="ep-store-group-head">
-            <h3>Data Bundles</h3>
-            <span>MTN, Airtel, Glo, and 9mobile data plans</span>
-          </div>
-          <div class="ep-store-grid">
-            ${dataBundleCards.map((p) => renderProductCard(p, isPaused)).join("")}
-          </div>
-        </section>
-
-        <section class="ep-orders-card" aria-label="My Orders and Transaction History">
-          <div class="ep-orders-head">
-            <h3>My Orders &amp; Transaction History</h3>
-            <button type="button" class="ep-store-btn secondary" id="refreshStoreOrdersBtn">↻ Refresh</button>
-          </div>
-          ${renderOrdersSection()}
-        </section>
+        ${
+          activeServiceCategory === "history"
+            ? renderHistoryPage()
+            : activeServiceCategory
+              ? renderServiceSubpage(activeServiceCategory, products, isPaused)
+              : renderServiceCategoryGrid(products)
+        }
       </div>
     `;
 
     document.getElementById("refreshStoreOrdersBtn")?.addEventListener("click", loadExamStoreData);
+    document.getElementById("servicesBackBtn")?.addEventListener("click", () => setActiveServiceCategory(null));
+    document.getElementById("historyBackBtn")?.addEventListener("click", () => setActiveServiceCategory(historyReturnCategory));
+
+    root.querySelectorAll("[data-open-history]").forEach((btn) => {
+      btn.addEventListener("click", () => setActiveServiceCategory("history"));
+    });
+
+    root.querySelectorAll("[data-history-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeHistoryFilter = btn.getAttribute("data-history-filter") || "all";
+        renderServicesPanel({});
+      });
+    });
+
+    root.querySelectorAll("[data-order-details]").forEach((btn) => {
+      btn.addEventListener("click", () => openOrderDetailsModal(btn.getAttribute("data-order-details")));
+    });
+
+    root.querySelectorAll("[data-service-category]").forEach((btn) => {
+      btn.addEventListener("click", () => setActiveServiceCategory(btn.getAttribute("data-service-category")));
+    });
 
     root.querySelectorAll("[data-store-view-pin]").forEach((btn) => {
       btn.addEventListener("click", () => openPinModal(btn.getAttribute("data-store-view-pin")));
     });
 
-    if (STORE_CHECKOUT_ENABLED) {
-      root.querySelectorAll("[data-store-buy]").forEach((btn) => {
-        btn.addEventListener("click", () => startStoreOrderCheckout(btn.getAttribute("data-store-buy")));
+    root.querySelectorAll("[data-store-buy]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.getAttribute("aria-disabled") === "true" || btn.disabled) {
+          showStoreToast(
+            isPaused
+              ? "Store is paused. Please check back shortly."
+              : "This service is temporarily unavailable."
+          );
+          return;
+        }
+        if (STORE_CHECKOUT_ENABLED) {
+          startStoreOrderCheckout(btn.getAttribute("data-store-buy"));
+        }
       });
-    }
+    });
   }
 
   async function openPinModal(orderId) {
@@ -1528,6 +1846,10 @@
       const pinModal = document.getElementById("storePinModal");
       if (pinModal && pinModal.classList.contains("show")) {
         window.closeStorePinModal();
+      }
+      const detailsModal = document.getElementById("storeOrderDetailsModal");
+      if (detailsModal && detailsModal.classList.contains("show")) {
+        closeOrderDetailsModal();
       }
     });
   }
