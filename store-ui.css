@@ -657,6 +657,44 @@ body.is-services-active .top-header {
     font-weight: 600;
 }
 
+.ep-checkout-details[hidden],
+.ep-checkout-confirm[hidden],
+.ep-checkout-network-warning[hidden] {
+    display: none !important;
+}
+
+.ep-checkout-confirm {
+    box-sizing: border-box;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 16px;
+    min-height: 100%;
+}
+
+.ep-checkout-confirm-message {
+    margin: 0;
+    padding: 16px;
+    border: 1px solid #dce5df;
+    border-radius: 12px;
+    background: #f8faf9;
+    color: #123025;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.ep-checkout-network-warning {
+    padding: 12px 14px;
+    border: 1px solid #f4d28a;
+    border-radius: 10px;
+    background: #fff8e6;
+    color: #794b00;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
 .ep-checkout-actions {
     display: flex;
     gap: 10px;
@@ -682,6 +720,31 @@ body.is-services-active .top-header {
     display: none !important;
 }
 
+.ep-checkout-modal .dashboard-modal-head {
+    flex: 0 0 auto;
+}
+
+.ep-checkout-modal form {
+    box-sizing: border-box;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 18px 18px;
+    scroll-padding-block: 16px;
+}
+
+.ep-checkout-modal .ep-checkout-actions {
+    flex: 0 0 auto;
+}
+
+.ep-checkout-modal input,
+.ep-checkout-modal select {
+    scroll-margin-block: 16px;
+}
+
 .ep-checkout-breakdown-row {
     display: flex;
     align-items: center;
@@ -695,4 +758,37 @@ body.is-services-active .top-header {
     font-weight: 800;
     color: #004f31;
     font-size: 14px;
+}
+
+@media (max-width: 767px) {
+    .dashboard-modal-backdrop.ep-checkout-modal-backdrop {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .dashboard-modal-backdrop.ep-checkout-modal-backdrop .ep-checkout-modal {
+        width: 100%;
+        max-width: none;
+        height: 100vh;
+        height: 100dvh;
+        max-height: 100vh;
+        max-height: 100dvh;
+        margin: 0;
+        border-radius: 0;
+    }
+
+    .ep-checkout-modal form {
+        padding: 16px 18px 0;
+    }
+
+    .ep-checkout-modal .ep-checkout-actions {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        margin: auto -18px 0;
+        padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+        border-top: 1px solid #e7eee9;
+        background: #fff;
+        box-shadow: 0 -8px 18px rgba(0, 0, 0, 0.06);
+    }
 }

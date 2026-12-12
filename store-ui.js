@@ -1291,17 +1291,68 @@
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
   }
 
+  const NIGERIAN_MOBILE_PREFIXES_BY_NETWORK = {
+    mtn: ["0803", "0806", "0810", "0813", "0814", "0816", "0703", "0704", "0706", "0903", "0906", "0913", "0916"],
+    airtel: ["0802", "0808", "0812", "0701", "0708", "0901", "0902", "0904", "0907", "0912"],
+    glo: ["0805", "0807", "0811", "0705", "0815", "0905", "0915"],
+    "9mobile": ["0809", "0817", "0818", "0908", "0909"],
+  };
+  const CHECKOUT_TEST_PHONE_NUMBERS = ["08011111111", "201000000000", "300000000000", "400000000000", "500000000000"];
+
   function isValidNigerianPhone(raw) {
     const cleaned = String(raw || "").trim().replace(/[\s\-()]/g, "");
     if (!cleaned) return false;
     return (
       /^0[789][01]\d{8}$/.test(cleaned) ||
       /^(?:\+?234)[789][01]\d{8}$/.test(cleaned) ||
-      ["08011111111", "201000000000", "300000000000", "400000000000", "500000000000"].includes(cleaned)
+      CHECKOUT_TEST_PHONE_NUMBERS.includes(cleaned)
     );
   }
 
-  function promptCheckoutDetailsInModal(product, defaultEmail) {
+  function normalizeNigerianPhoneNumber(rawPhone) {
+    const cleaned = String(rawPhone || "").trim().replace(/[\s\-()]/g, "");
+    if (CHECKOUT_TEST_PHONE_NUMBERS.includes(cleaned)) return "";
+    if (/^0\d{10}$/.test(cleaned)) return cleaned;
+    const internationalMatch = /^\+?234(\d{10})$/.exec(cleaned);
+    return internationalMatch ? `0${internationalMatch[1]}` : "";
+  }
+
+  function getNigerianNetworkFromPhone(rawPhone) {
+    const normalized = normalizeNigerianPhoneNumber(rawPhone);
+    if (!normalized) return "unknown";
+    const prefix = normalized.slice(0, 4);
+    return Object.entries(NIGERIAN_MOBILE_PREFIXES_BY_NETWORK).find(([, prefixes]) => prefixes.includes(prefix))?.[0] || "unknown";
+  }
+
+  function formatNigerianPhoneForConfirmation(rawPhone) {
+    const cleaned = String(rawPhone || "").trim().replace(/[\s\-()]/g, "");
+    const normalized = normalizeNigerianPhoneNumber(cleaned);
+    const localNumber = normalized || (/^\d{11}$/.test(cleaned) ? cleaned : "");
+    if (!localNumber) return String(rawPhone || "").trim();
+    return `${localNumber.slice(0, 4)} ${localNumber.slice(4, 7)} ${localNumber.slice(7)}`;
+  }
+
+  function getCheckoutProductNetwork(product) {
+    const slug = String(product.slug || "").toLowerCase();
+    const network = String(
+      product.category === "airtime"
+        ? slug.replace(/^airtime-/, "")
+        : product.data_network || slug.replace(/^data-bundle-/, "")
+    ).toLowerCase();
+    const canonicalNetwork = network === "etisalat" ? "9mobile" : network;
+    return Object.prototype.hasOwnProperty.call(NIGERIAN_MOBILE_PREFIXES_BY_NETWORK, canonicalNetwork)
+      ? canonicalNetwork
+      : "unknown";
+  }
+
+  function getCheckoutNetworkLabel(network) {
+    if (network === "mtn") return "MTN";
+    if (network === "airtel") return "Airtel";
+    if (network === "glo") return "Glo";
+    return network === "9mobile" ? "9mobile" : "unknown";
+  }
+
+  function promptCheckoutDetailsInModal(product, defaultEmail, onContinue, onBusyChange) {
     const isAirtime = product.category === "airtime";
     const isDataBundle = product.category === "data_bundle_network";
     return new Promise((resolve) => {
@@ -1310,14 +1361,42 @@
         !document.body ||
         typeof document.createElement !== "function"
       ) {
-        resolve({
+        if (isAirtime || isDataBundle) {
+          setCheckoutStatus("A browser window is required to confirm the recipient number before checkout.", "error");
+          resolve({ cancelled: true });
+          return;
+        }
+        const details = {
           cancelled: false,
           deliveryEmail: String(defaultEmail || "").trim().toLowerCase(),
           jambProfileCode: "",
           customerPhone: "",
           airtimeAmountNaira: null,
           dataPlanSlug: isDataBundle ? product.plans?.[0]?.slug || "" : "",
-        });
+        };
+        const fallbackControls = {
+          paymentOpened() {
+            resolve({ cancelled: false });
+          },
+          retry(message) {
+            checkoutInFlight = false;
+            if (typeof onBusyChange === "function") onBusyChange(false);
+            setCheckoutStatus(message, "error");
+            resolve({ cancelled: true });
+          },
+          finish() {
+            checkoutInFlight = false;
+            if (typeof onBusyChange === "function") onBusyChange(false);
+            resolve({ cancelled: false });
+          },
+        };
+        checkoutInFlight = true;
+        if (typeof onBusyChange === "function") onBusyChange(true);
+        Promise.resolve()
+          .then(() => onContinue(details, fallbackControls))
+          .catch((error) => {
+            fallbackControls.retry(error?.message || "Could not start order checkout.");
+          });
         return;
       }
 
@@ -1325,10 +1404,10 @@
       if (!modal) {
         modal = document.createElement("div");
         modal.id = "storeCheckoutModal";
-        modal.className = "dashboard-modal-backdrop";
+        modal.className = "dashboard-modal-backdrop ep-checkout-modal-backdrop";
         modal.setAttribute("aria-hidden", "true");
         modal.innerHTML = `
-          <div class="dashboard-modal" role="dialog" aria-modal="true" aria-labelledby="storeCheckoutModalTitle">
+          <div class="dashboard-modal ep-checkout-modal" role="dialog" aria-modal="true" aria-labelledby="storeCheckoutModalTitle">
             <div class="dashboard-modal-head">
               <div>
                 <h2 id="storeCheckoutModalTitle">Confirm Order Details</h2>
@@ -1337,6 +1416,7 @@
               <button type="button" id="storeCheckoutCloseBtn" aria-label="Close">×</button>
             </div>
             <form id="storeCheckoutForm" novalidate>
+              <div id="storeCheckoutDetailsView" class="ep-checkout-details">
               <div class="ep-checkout-field">
                 <label for="storeCheckoutEmail" id="storeCheckoutEmailLabel">Email Address (PIN delivery)</label>
                 <input type="email" id="storeCheckoutEmail" required autocomplete="email" placeholder="you@example.com" />
@@ -1372,6 +1452,15 @@
                 <button type="button" class="ep-store-btn secondary" id="storeCheckoutCancelBtn">Cancel</button>
                 <button type="submit" class="ep-store-btn" id="storeCheckoutSubmitBtn">Continue to Payment</button>
               </div>
+              </div>
+              <div id="storeCheckoutConfirmView" class="ep-checkout-confirm" role="group" aria-labelledby="storeCheckoutConfirmMessage" tabindex="-1" hidden>
+                <div id="storeCheckoutNetworkWarning" class="ep-checkout-network-warning" role="status" aria-live="polite" hidden></div>
+                <p id="storeCheckoutConfirmMessage" class="ep-checkout-confirm-message"></p>
+                <div class="ep-checkout-actions">
+                  <button type="button" class="ep-store-btn secondary" id="storeCheckoutConfirmEditBtn">Edit</button>
+                  <button type="button" class="ep-store-btn" id="storeCheckoutConfirmContinueBtn">Yes, continue</button>
+                </div>
+              </div>
             </form>
           </div>
         `;
@@ -1398,8 +1487,17 @@
       const totalEl = document.getElementById("storeBreakdownTotal");
       const errorEl = document.getElementById("storeCheckoutModalError");
       const form = document.getElementById("storeCheckoutForm");
+      const detailsView = document.getElementById("storeCheckoutDetailsView");
+      const confirmView = document.getElementById("storeCheckoutConfirmView");
+      const confirmMessageEl = document.getElementById("storeCheckoutConfirmMessage");
+      const networkWarningEl = document.getElementById("storeCheckoutNetworkWarning");
+      const confirmEditBtn = document.getElementById("storeCheckoutConfirmEditBtn");
+      const confirmContinueBtn = document.getElementById("storeCheckoutConfirmContinueBtn");
+      const submitBtn = document.getElementById("storeCheckoutSubmitBtn");
       const closeBtn = document.getElementById("storeCheckoutCloseBtn");
       const cancelBtn = document.getElementById("storeCheckoutCancelBtn");
+
+      modal.classList.add("ep-checkout-modal-backdrop");
 
       const minN = Number(product.min_naira || 5);
       const maxN = Number(product.max_naira || 200000);
@@ -1508,40 +1606,193 @@
         errorEl.textContent = "";
       }
 
-      const cleanupAndResolve = (result) => {
+      let settled = false;
+      let finished = false;
+      let phase = "form";
+      let pendingCheckoutDetails = null;
+      const hideModal = () => {
         modal.classList.remove("show");
         modal.setAttribute("aria-hidden", "true");
+      };
+      const showFormError = (message) => {
+        if (errorEl) {
+          errorEl.textContent = message;
+          errorEl.hidden = !message;
+        }
+      };
+      const setFormProcessing = (processing) => {
+        if (submitBtn) {
+          submitBtn.disabled = processing;
+          submitBtn.innerHTML = processing
+            ? '<svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 16 16" style="display:inline-block;vertical-align:-2px;margin-right:8px;"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="2"></circle><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur=".8s" repeatCount="indefinite"></animateTransform></path></svg>Processing...'
+            : "Continue to Payment";
+        }
+        if (closeBtn) closeBtn.disabled = processing;
+        if (cancelBtn) cancelBtn.disabled = processing;
+      };
+      const clearHandlers = () => {
         form.onsubmit = null;
+        form.onfocusin = null;
         if (closeBtn) closeBtn.onclick = null;
         if (cancelBtn) cancelBtn.onclick = null;
+        if (confirmEditBtn) confirmEditBtn.onclick = null;
+        if (confirmContinueBtn) confirmContinueBtn.onclick = null;
         modal.onclick = null;
-        resolve(result);
+      };
+      const finish = (result) => {
+        if (finished) return;
+        finished = true;
+        phase = "finished";
+        checkoutInFlight = false;
+        setFormProcessing(false);
+        if (typeof onBusyChange === "function") onBusyChange(false);
+        hideModal();
+        clearHandlers();
+        if (!settled) {
+          settled = true;
+          resolve(result);
+        }
+      };
+      const controls = {
+        paymentOpened() {
+          if (finished) return;
+          hideModal();
+          if (!settled) {
+            settled = true;
+            resolve({ cancelled: false });
+          }
+        },
+        retry(message) {
+          if (finished) return;
+          phase = "form";
+          pendingCheckoutDetails = null;
+          checkoutInFlight = false;
+          setFormProcessing(false);
+          if (typeof onBusyChange === "function") onBusyChange(false);
+          if (detailsView) detailsView.hidden = false;
+          if (confirmView) confirmView.hidden = true;
+          showFormError(message);
+          modal.classList.add("show");
+          modal.setAttribute("aria-hidden", "false");
+        },
+        finish,
+      };
+      const cleanupAndResolve = (result) => finish(result);
+      const beginCheckout = async (details) => {
+        if (checkoutInFlight || finished) return;
+        phase = "processing";
+        checkoutInFlight = true;
+        if (detailsView) detailsView.hidden = false;
+        if (confirmView) confirmView.hidden = true;
+        setFormProcessing(true);
+        if (typeof onBusyChange === "function") onBusyChange(true);
+        try {
+          await onContinue(details, controls);
+        } catch (error) {
+          controls.retry(error?.message || "Could not start order checkout.");
+        }
+      };
+      const showCheckoutConfirmation = (details) => {
+        const phoneNetwork = getNigerianNetworkFromPhone(details.customerPhone);
+        const productNetwork = getCheckoutProductNetwork(product);
+        const hasNetworkMismatch =
+          phoneNetwork !== "unknown" &&
+          productNetwork !== "unknown" &&
+          phoneNetwork !== productNetwork;
+        const formattedPhone = formatNigerianPhoneForConfirmation(details.customerPhone);
+        let transferDescription = "";
+        if (isAirtime) {
+          transferDescription = `${formatKoboToNaira(Number(details.airtimeAmountNaira) * 100)} airtime`;
+        } else {
+          const selectedPlan = (product.plans || []).find((plan) => plan.slug === details.dataPlanSlug);
+          transferDescription = selectedPlan
+            ? `${selectedPlan.name} (${formatKoboToNaira(selectedPlan.effective_price_kobo)})`
+            : "the selected data plan";
+        }
+
+        if (confirmMessageEl) {
+          confirmMessageEl.textContent = `Sending ${transferDescription} to ${formattedPhone}. Is this correct?`;
+        }
+        if (networkWarningEl) {
+          networkWarningEl.textContent = hasNetworkMismatch
+            ? `This number looks like ${phoneNetwork === "airtel" ? "an" : "a"} ${getCheckoutNetworkLabel(phoneNetwork)} number, but you selected ${getCheckoutNetworkLabel(productNetwork)}. Numbers moved between networks can keep their old prefix. Continue anyway?`
+            : "";
+          networkWarningEl.hidden = !hasNetworkMismatch;
+        }
+        if (confirmContinueBtn) {
+          confirmContinueBtn.textContent = hasNetworkMismatch ? "Continue anyway" : "Yes, continue";
+        }
+        if (confirmEditBtn) {
+          confirmEditBtn.textContent = hasNetworkMismatch ? "Edit number" : "Edit";
+        }
+        if (detailsView) detailsView.hidden = true;
+        if (confirmView) {
+          confirmView.hidden = false;
+          confirmView.focus();
+        }
+        phase = "confirm";
+        pendingCheckoutDetails = details;
       };
 
-      if (closeBtn) closeBtn.onclick = () => cleanupAndResolve({ cancelled: true });
-      if (cancelBtn) cancelBtn.onclick = () => cleanupAndResolve({ cancelled: true });
+      if (closeBtn) {
+        closeBtn.onclick = () => {
+          if (!checkoutInFlight) cleanupAndResolve({ cancelled: true });
+        };
+      }
+      if (cancelBtn) {
+        cancelBtn.onclick = () => {
+          if (!checkoutInFlight) cleanupAndResolve({ cancelled: true });
+        };
+      }
+      if (confirmEditBtn) {
+        confirmEditBtn.onclick = () => {
+          if (checkoutInFlight || finished || phase !== "confirm") return;
+          phase = "form";
+          pendingCheckoutDetails = null;
+          if (confirmView) confirmView.hidden = true;
+          if (detailsView) detailsView.hidden = false;
+          showFormError("");
+          phoneInput?.focus();
+        };
+      }
+      if (confirmContinueBtn) {
+        confirmContinueBtn.onclick = () => {
+          if (checkoutInFlight || finished || phase !== "confirm" || !pendingCheckoutDetails) return;
+          const details = pendingCheckoutDetails;
+          pendingCheckoutDetails = null;
+          beginCheckout(details);
+        };
+      }
+      form.onfocusin = (event) => {
+        const focusedField = event.target;
+        if (typeof focusedField?.scrollIntoView !== "function") return;
+        requestAnimationFrame(() => {
+          focusedField.scrollIntoView({ block: "nearest", inline: "nearest" });
+        });
+      };
       modal.onclick = (event) => {
-        if (event.target === modal) cleanupAndResolve({ cancelled: true });
+        if (event.target === modal && !checkoutInFlight) {
+          cleanupAndResolve({ cancelled: true });
+        }
       };
 
-      form.onsubmit = (event) => {
+      form.onsubmit = async (event) => {
         if (event && typeof event.preventDefault === "function") event.preventDefault();
+        if (checkoutInFlight || finished || phase !== "form") return;
+
+        const showValidationError = (message) => {
+          showFormError(message);
+        };
         const deliveryEmail = String(emailInput?.value || "").trim().toLowerCase();
         if (!isValidDeliveryEmail(deliveryEmail)) {
-          if (errorEl) {
-            errorEl.textContent = "Please enter a valid email address for PIN delivery.";
-            errorEl.hidden = false;
-          }
+          showValidationError("Please enter a valid email address for PIN delivery.");
           return;
         }
         let jambProfileCode = "";
         if (product.requires_profile_code) {
           jambProfileCode = String(profileInput?.value || "").trim();
           if (!/^\d{10}$/.test(jambProfileCode)) {
-            if (errorEl) {
-              errorEl.textContent = "Please enter a valid 10-digit JAMB Profile Code.";
-              errorEl.hidden = false;
-            }
+            showValidationError("Please enter a valid 10-digit JAMB Profile Code.");
             return;
           }
         }
@@ -1551,20 +1802,16 @@
         if (isAirtime || isDataBundle) {
           customerPhone = String(phoneInput?.value || "").trim();
           if (!isValidNigerianPhone(customerPhone)) {
-            if (errorEl) {
-              errorEl.textContent = "Please enter a valid Nigerian mobile phone number (e.g. 08031234567).";
-              errorEl.hidden = false;
-            }
+            showValidationError("Please enter a valid Nigerian mobile phone number (e.g. 08031234567).");
             return;
           }
         }
         if (isAirtime) {
           const rawAmt = Number(amountInput?.value || "");
           if (!Number.isInteger(rawAmt) || rawAmt < minN || rawAmt > maxN) {
-            if (errorEl) {
-              errorEl.textContent = `Please enter a whole Naira amount between ₦${minN.toLocaleString("en-NG")} and ₦${maxN.toLocaleString("en-NG")}.`;
-              errorEl.hidden = false;
-            }
+            showValidationError(
+              `Please enter a whole Naira amount between ₦${minN.toLocaleString("en-NG")} and ₦${maxN.toLocaleString("en-NG")}.`
+            );
             return;
           }
           airtimeAmountNaira = rawAmt;
@@ -1572,21 +1819,24 @@
         if (isDataBundle) {
           dataPlanSlug = String(planSelect?.value || "").trim();
           if (!dataPlanSlug) {
-            if (errorEl) {
-              errorEl.textContent = "Please select a data bundle plan.";
-              errorEl.hidden = false;
-            }
+            showValidationError("Please select a data bundle plan.");
             return;
           }
         }
-        cleanupAndResolve({
-          cancelled: false,
+
+        showFormError("");
+        const checkoutDetails = {
           deliveryEmail,
           jambProfileCode,
           customerPhone,
           airtimeAmountNaira,
           dataPlanSlug,
-        });
+        };
+        if (isAirtime || isDataBundle) {
+          showCheckoutConfirmation(checkoutDetails);
+          return;
+        }
+        await beginCheckout(checkoutDetails);
       };
 
       modal.classList.add("show");
@@ -1644,182 +1894,172 @@
       } catch (_) {}
     }
 
-    const checkoutDetails = await promptCheckoutDetailsInModal(product, defaultEmail);
-    if (!checkoutDetails || checkoutDetails.cancelled) {
-      setCheckoutStatus("Checkout cancelled. No payment was completed.", "info");
-      return;
-    }
-
-    const deliveryEmail = String(checkoutDetails.deliveryEmail || "").trim().toLowerCase();
-    if (!isValidDeliveryEmail(deliveryEmail)) {
-      setCheckoutStatus("Please enter a valid email address for PIN delivery.", "error");
-      return;
-    }
-
-    const jambProfileCode = String(checkoutDetails.jambProfileCode || "").trim();
-    if (product.requires_profile_code && !/^\d{10}$/.test(jambProfileCode)) {
-      setCheckoutStatus("Please enter a valid 10-digit JAMB Profile Code.", "error");
-      return;
-    }
-
-    const isAirtime = product.category === "airtime";
-    const isDataBundle = product.category === "data_bundle_network";
-    const customerPhone = String(checkoutDetails.customerPhone || "").trim();
-    const airtimeAmountNaira = checkoutDetails.airtimeAmountNaira;
-    const dataPlanSlug = String(checkoutDetails.dataPlanSlug || "").trim();
-    if (isAirtime || isDataBundle) {
-      if (!isValidNigerianPhone(customerPhone)) {
-        setCheckoutStatus("Please enter a valid Nigerian mobile phone number.", "error");
-        return;
-      }
-    }
-    if (isAirtime) {
-      if (!Number.isInteger(airtimeAmountNaira) || airtimeAmountNaira <= 0) {
-        setCheckoutStatus("Please enter a valid whole Naira airtime amount.", "error");
-        return;
-      }
-    }
-    if (isDataBundle && !dataPlanSlug) {
-      setCheckoutStatus("Please select a data bundle plan.", "error");
-      return;
-    }
-
     const buyBtn = document.querySelector?.(`[data-store-buy="${CSS?.escape ? CSS.escape(productSlug) : productSlug}"]`) || null;
     const prevLabel = buyBtn ? buyBtn.textContent : "Buy Now";
-    checkoutInFlight = true;
-    if (buyBtn) {
-      buyBtn.disabled = true;
-      buyBtn.textContent = "Opening...";
-    }
-    setCheckoutStatus("Preparing your order...", "info");
+    const setBuyButtonBusy = (busy) => {
+      if (!buyBtn || !buyBtn.isConnected) return;
+      buyBtn.disabled = busy;
+      buyBtn.textContent = busy ? "Opening..." : prevLabel;
+    };
 
     try {
-      const { data: orderData, error: orderErr } = await client.functions.invoke("store-create-order", {
-        body: {
-          product_slug: isDataBundle ? dataPlanSlug : product.slug,
-          quantity: 1,
-          delivery_email: deliveryEmail,
-          ...(jambProfileCode ? { jamb_profile_code: jambProfileCode } : {}),
-          ...(isAirtime ? { customer_phone: customerPhone, airtime_amount_naira: airtimeAmountNaira } : {}),
-          ...(isDataBundle ? { customer_phone: customerPhone } : {}),
-        },
-      });
+      const checkoutResult = await promptCheckoutDetailsInModal(
+        product,
+        defaultEmail,
+        async (checkoutDetails, modalControls) => {
+          const deliveryEmail = String(checkoutDetails.deliveryEmail || "").trim().toLowerCase();
+          if (!isValidDeliveryEmail(deliveryEmail)) {
+            throw new Error("Please enter a valid email address for PIN delivery.");
+          }
 
-      if (orderErr || !orderData?.success) {
-        const msg = await extractFunctionErrorMessage(orderErr, orderData, "Could not start order checkout.");
-        setCheckoutStatus(msg, "error");
-        checkoutInFlight = false;
-        return;
-      }
+          const jambProfileCode = String(checkoutDetails.jambProfileCode || "").trim();
+          if (product.requires_profile_code && !/^\d{10}$/.test(jambProfileCode)) {
+            throw new Error("Please enter a valid 10-digit JAMB Profile Code.");
+          }
 
-      const publicKey = String(orderData.paystack_public_key || "").trim();
-      if (!publicKey || !publicKey.startsWith("pk_test_")) {
-        setCheckoutStatus("Store checkout is not configured for Test Mode.", "error");
-        checkoutInFlight = false;
-        return;
-      }
-      if (!orderData.email || !orderData.order_reference || !(Number(orderData.amount_kobo) > 0)) {
-        setCheckoutStatus("Order details were incomplete. Please try again.", "error");
-        checkoutInFlight = false;
-        return;
-      }
+          const isAirtime = product.category === "airtime";
+          const isDataBundle = product.category === "data_bundle_network";
+          const customerPhone = String(checkoutDetails.customerPhone || "").trim();
+          const airtimeAmountNaira = checkoutDetails.airtimeAmountNaira;
+          const dataPlanSlug = String(checkoutDetails.dataPlanSlug || "").trim();
+          if ((isAirtime || isDataBundle) && !isValidNigerianPhone(customerPhone)) {
+            throw new Error("Please enter a valid Nigerian mobile phone number.");
+          }
+          if (isAirtime && (!Number.isInteger(airtimeAmountNaira) || airtimeAmountNaira <= 0)) {
+            throw new Error("Please enter a valid whole Naira airtime amount.");
+          }
+          if (isDataBundle && !dataPlanSlug) {
+            throw new Error("Please select a data bundle plan.");
+          }
 
-      const PaystackCtor = await loadPaystackPopup();
-      const paystack = new PaystackCtor();
-      let verifyStarted = false;
+          setCheckoutStatus("Preparing your order...", "info");
+          const { data: orderData, error: orderErr } = await client.functions.invoke("store-create-order", {
+            body: {
+              product_slug: isDataBundle ? dataPlanSlug : product.slug,
+              quantity: 1,
+              delivery_email: deliveryEmail,
+              ...(jambProfileCode ? { jamb_profile_code: jambProfileCode } : {}),
+              ...(isAirtime ? { customer_phone: customerPhone, airtime_amount_naira: airtimeAmountNaira } : {}),
+              ...(isDataBundle ? { customer_phone: customerPhone } : {}),
+            },
+          });
 
-      paystack.newTransaction({
-        key: publicKey,
-        email: orderData.email,
-        amount: Number(orderData.amount_kobo),
-        currency: orderData.currency || "NGN",
-        reference: orderData.paystack_reference || orderData.order_reference,
-        metadata: orderData.metadata || {
-          order_type: "exam_store",
-          order_id: orderData.order_id,
-          order_reference: orderData.order_reference,
-        },
-        onSuccess: async (transaction) => {
-          if (verifyStarted) return;
-          verifyStarted = true;
-          const verifiedRef = String(transaction?.reference || orderData.order_reference || "").trim();
-          setCheckoutStatus(
-            isAirtime
-              ? "Payment received. Delivering your airtime top-up..."
-              : isDataBundle
-                ? "Payment received. Delivering your data bundle..."
-                : "Payment received. Verifying and preparing your PIN...",
-            "info"
-          );
+          if (orderErr || !orderData?.success) {
+            const msg = await extractFunctionErrorMessage(orderErr, orderData, "Could not start order checkout.");
+            throw new Error(msg);
+          }
 
-          try {
-            const { data: verifyData, error: verifyErr } = await client.functions.invoke("store-verify-and-fulfill", {
-              body: { reference: verifiedRef },
-            });
+          const publicKey = String(orderData.paystack_public_key || "").trim();
+          if (!publicKey || !publicKey.startsWith("pk_test_")) {
+            throw new Error("Store checkout is not configured for Test Mode.");
+          }
+          if (!orderData.email || !orderData.order_reference || !(Number(orderData.amount_kobo) > 0)) {
+            throw new Error("Order details were incomplete. Please try again.");
+          }
 
-            if (verifyErr || !verifyData?.success) {
-              const msg = await extractFunctionErrorMessage(
-                verifyErr,
-                verifyData,
-                "Payment verification is still pending. Please refresh My Orders & PINs."
-              );
-              setCheckoutStatus(msg, "error");
-              await loadExamStoreData();
-              return;
-            }
+          const PaystackCtor = await loadPaystackPopup();
+          const paystack = new PaystackCtor();
+          let verifyStarted = false;
+          let paymentSetupFailed = false;
 
-            if (verifyData.fulfilment_status === "fulfilled") {
+          paystack.newTransaction({
+            key: publicKey,
+            email: orderData.email,
+            amount: Number(orderData.amount_kobo),
+            currency: orderData.currency || "NGN",
+            reference: orderData.paystack_reference || orderData.order_reference,
+            metadata: orderData.metadata || {
+              order_type: "exam_store",
+              order_id: orderData.order_id,
+              order_reference: orderData.order_reference,
+            },
+            onSuccess: async (transaction) => {
+              if (verifyStarted) return;
+              verifyStarted = true;
+              const verifiedRef = String(transaction?.reference || orderData.order_reference || "").trim();
               setCheckoutStatus(
                 isAirtime
-                  ? `Airtime top-up Successful for ${orderData.order_reference}. Recorded in My Orders & Transaction History below.`
+                  ? "Payment received. Delivering your airtime top-up..."
                   : isDataBundle
-                    ? `Data bundle Successful for ${orderData.order_reference}. Recorded in My Orders & Transaction History below.`
-                    : `Payment confirmed for ${orderData.order_reference}. Tap "View PIN" in My Orders & PINs below.`,
-                "success"
-              );
-            } else {
-              setCheckoutStatus(
-                isAirtime
-                  ? `Payment received for ${orderData.order_reference} — Processing your airtime top-up. Refresh My Orders & Transaction History shortly.`
-                  : isDataBundle
-                    ? `Payment received for ${orderData.order_reference} — Processing your data bundle. Refresh My Orders & Transaction History shortly.`
-                    : `Payment confirmed for ${orderData.order_reference} — Preparing your PIN. Refresh My Orders & PINs shortly.`,
+                    ? "Payment received. Delivering your data bundle..."
+                    : "Payment received. Verifying and preparing your PIN...",
                 "info"
               );
-            }
-            await loadExamStoreData();
-          } catch (_) {
-            setCheckoutStatus(
-              "Could not confirm PIN delivery right now. Please tap Refresh in My Orders & PINs.",
-              "error"
-            );
-            await loadExamStoreData();
-          } finally {
-            checkoutInFlight = false;
-          }
+
+              try {
+                const { data: verifyData, error: verifyErr } = await client.functions.invoke("store-verify-and-fulfill", {
+                  body: { reference: verifiedRef },
+                });
+
+                if (verifyErr || !verifyData?.success) {
+                  const msg = await extractFunctionErrorMessage(
+                    verifyErr,
+                    verifyData,
+                    "Payment verification is still pending. Please refresh My Orders & PINs."
+                  );
+                  setCheckoutStatus(msg, "error");
+                  await loadExamStoreData();
+                  return;
+                }
+
+                if (verifyData.fulfilment_status === "fulfilled") {
+                  setCheckoutStatus(
+                    isAirtime
+                      ? `Airtime top-up Successful for ${orderData.order_reference}. Recorded in My Orders & Transaction History below.`
+                      : isDataBundle
+                        ? `Data bundle Successful for ${orderData.order_reference}. Recorded in My Orders & Transaction History below.`
+                        : `Payment confirmed for ${orderData.order_reference}. Tap "View PIN" in My Orders & PINs below.`,
+                    "success"
+                  );
+                } else {
+                  setCheckoutStatus(
+                    isAirtime
+                      ? `Payment received for ${orderData.order_reference} — Processing your airtime top-up. Refresh My Orders & Transaction History shortly.`
+                      : isDataBundle
+                        ? `Payment received for ${orderData.order_reference} — Processing your data bundle. Refresh My Orders & Transaction History shortly.`
+                        : `Payment confirmed for ${orderData.order_reference} — Preparing your PIN. Refresh My Orders & PINs shortly.`,
+                    "info"
+                  );
+                }
+                await loadExamStoreData();
+              } catch (_) {
+                setCheckoutStatus(
+                  "Could not confirm PIN delivery right now. Please tap Refresh in My Orders & PINs.",
+                  "error"
+                );
+                await loadExamStoreData();
+              } finally {
+                modalControls.finish({ cancelled: false });
+              }
+            },
+            onCancel: async () => {
+              paymentSetupFailed = true;
+              const message = "Payment cancelled. Your details are kept; you can try again.";
+              setCheckoutStatus("Checkout cancelled. No payment was completed.", "info");
+              modalControls.retry(message);
+              await loadExamStoreData();
+            },
+            onError: async (err) => {
+              paymentSetupFailed = true;
+              const message = err?.message
+                ? `Payment could not be completed: ${err.message}`
+                : "Payment failed or was interrupted.";
+              setCheckoutStatus(message, "error");
+              modalControls.retry(message);
+              await loadExamStoreData();
+            },
+          });
+
+          if (!paymentSetupFailed) modalControls.paymentOpened();
         },
-        onCancel: async () => {
-          setCheckoutStatus("Checkout cancelled. No payment was completed.", "info");
-          checkoutInFlight = false;
-          await loadExamStoreData();
-        },
-        onError: async (err) => {
-          setCheckoutStatus(
-            err?.message ? `Payment could not be completed: ${err.message}` : "Payment failed or was interrupted.",
-            "error"
-          );
-          checkoutInFlight = false;
-          await loadExamStoreData();
-        },
-      });
-    } catch (err) {
-      setCheckoutStatus(err?.message || "Could not open Paystack checkout.", "error");
-      checkoutInFlight = false;
-    } finally {
-      if (buyBtn && buyBtn.isConnected && !checkoutInFlight) {
-        buyBtn.disabled = false;
-        buyBtn.textContent = prevLabel;
+        setBuyButtonBusy
+      );
+
+      if (checkoutResult?.cancelled) {
+        setCheckoutStatus("Checkout cancelled. No payment was completed.", "info");
       }
+    } finally {
+      if (!checkoutInFlight) setBuyButtonBusy(false);
     }
   }
 
