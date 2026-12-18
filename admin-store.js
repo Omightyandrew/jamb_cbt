@@ -166,7 +166,7 @@
         storeState.balanceNaira = balanceRes.value.balance_naira;
       } else {
         storeState.balanceNaira = null;
-        storeState.errors.balance = balanceRes.reason?.message || "VTpass balance unavailable.";
+        storeState.errors.balance = balanceRes.reason?.message || "VTUGATE balance unavailable.";
       }
 
       if (settingsRes.status === "fulfilled") storeState.settings = settingsRes.value.data || null;
@@ -179,7 +179,7 @@
       if (storeState.errors.products) errorParts.push("Products: " + storeState.errors.products);
       if (storeState.errors.orders) errorParts.push("Orders: " + storeState.errors.orders);
       if (storeState.errors.summary) errorParts.push("Summary: " + storeState.errors.summary);
-      if (storeState.errors.balance) errorParts.push("VTpass balance: " + storeState.errors.balance);
+      if (storeState.errors.balance) errorParts.push("VTUGATE balance: " + storeState.errors.balance);
 
       if (errorParts.length > 0) {
         setStatusMessage(errorParts.join(" | "), true);
@@ -218,7 +218,7 @@
         threshNaira > 0 &&
         Number(storeState.balanceNaira) < threshNaira;
       balNoteEl.textContent = isLow
-        ? "⚠️ Wallet below alert threshold — top up VTpass before enabling sales"
+        ? "⚠️ Wallet below alert threshold — top up VTUGATE before enabling sales"
         : "Test (Sandbox) balance";
       balNoteEl.style.color = isLow ? "#b91c1c" : "";
     }
@@ -255,8 +255,8 @@
     if (cat === "data_bundle") return true;
     const slug = String(p.slug || "").trim().toLowerCase();
     if (slug.startsWith("data-")) return true;
-    const sid = String(p.admin_config?.vtpass_service_id || "").trim().toLowerCase();
-    return ["mtn-data", "airtel-data", "glo-data", "etisalat-data"].includes(sid);
+    const serviceId = Number(p.admin_config?.vtugate_service_id || 0);
+    return [62, 63, 158, 64].includes(serviceId);
   }
 
   function isAirtimeProduct(p) {
@@ -265,19 +265,18 @@
     if (cat === "airtime") return true;
     const slug = String(p.slug || "").trim().toLowerCase();
     if (slug.startsWith("airtime-")) return true;
-    const sid = String(p.admin_config?.vtpass_service_id || "").trim().toLowerCase();
-    if (["mtn", "airtel", "glo", "etisalat"].includes(sid)) return true;
+    const serviceId = Number(p.admin_config?.vtugate_service_id || 0);
+    if ([58, 312, 243, 274].includes(serviceId)) return true;
     const name = String(p.name || "").trim().toLowerCase();
     return name.includes("airtime");
   }
 
   function defaultAirtimeBoundsNaira(p) {
-    const sid = String(p?.admin_config?.vtpass_service_id || "").trim().toLowerCase();
     const slug = String(p?.slug || "").trim().toLowerCase();
-    if (sid === "airtel" || slug.includes("airtel")) return { min: 50, max: 50000 };
-    if (sid === "glo" || slug.includes("glo")) return { min: 10, max: 100000 };
-    if (sid === "etisalat" || slug.includes("9mobile")) return { min: 5, max: 50000 };
-    return { min: 5, max: 200000 };
+    if (slug.includes("airtel")) return { min: 50, max: 5000 };
+    if (slug.includes("glo")) return { min: 10, max: 5000 };
+    if (slug.includes("9mobile")) return { min: 5, max: 5000 };
+    return { min: 5, max: 5000 };
   }
 
   function renderProductsTable() {
@@ -356,8 +355,8 @@
                 </div>
               </td>
               <td><input type="number" min="0" step="0.01" class="store-inp-cost" value="${escapeHtml(koboToDecimalNaira(costKobo))}" style="width:88px;"></td>
-              <td><input type="text" class="store-inp-sid" value="${escapeHtml(cfg.vtpass_service_id || "")}" disabled style="width:95px;background:#f1f5f9;"></td>
-              <td><input type="text" class="store-inp-vid" value="${escapeHtml(cfg.vtpass_variation_code || "")}" disabled style="width:115px;background:#f1f5f9;"></td>
+              <td><input type="text" class="store-inp-sid" value="${escapeHtml(cfg.vtugate_service_id || "")}" disabled style="width:95px;background:#f1f5f9;"></td>
+              <td><input type="text" class="store-inp-vid" value="${escapeHtml(cfg.vtugate_plan_code || "")}" disabled style="width:115px;background:#f1f5f9;"></td>
               <td>
                 <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:600;">
                   <input type="checkbox" class="store-inp-active" ${p.is_active ? "checked" : ""} style="width:auto;">
@@ -406,9 +405,9 @@
                   <label style="font-size:10px;color:#475569;margin:0;">Min ₦ <input type="number" min="1" step="1" class="store-inp-min-naira" value="${escapeHtml(String(minNaira))}" style="width:74px;"></label>
                   <label style="font-size:10px;color:#475569;margin:0;">Max ₦ <input type="number" min="1" step="1" class="store-inp-max-naira" value="${escapeHtml(String(maxNaira))}" style="width:88px;"></label>
                 </div>
-                <div style="font-size:10px;color:#637169;margin-top:2px;">Actual VTpass deduction recorded per order</div>
+                <div style="font-size:10px;color:#637169;margin-top:2px;">Actual VTUGATE deduction recorded per order</div>
               </td>
-              <td><input type="text" class="store-inp-sid" placeholder="e.g. mtn" value="${escapeHtml(cfg.vtpass_service_id || "")}" style="width:95px;"></td>
+              <td><input type="text" class="store-inp-sid" placeholder="e.g. 58" value="${escapeHtml(cfg.vtugate_service_id || "")}" style="width:95px;"></td>
               <td><input type="text" class="store-inp-vid" placeholder="N/A (Airtime)" value="" disabled style="width:115px;background:#f1f5f9;"></td>
               <td>
                 <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:600;">
@@ -432,8 +431,8 @@
             </td>
             <td><input type="number" min="0" step="1" class="store-inp-price" value="${escapeHtml(koboToInputNaira(p.selling_price_kobo))}" style="width:95px;"></td>
             <td><input type="number" min="0" step="1" class="store-inp-cost" value="${escapeHtml(koboToInputNaira(cfg.provider_cost_kobo))}" style="width:95px;"></td>
-            <td><input type="text" class="store-inp-sid" placeholder="e.g. jamb" value="${escapeHtml(cfg.vtpass_service_id || "")}" style="width:95px;"></td>
-            <td><input type="text" class="store-inp-vid" placeholder="variation" value="${escapeHtml(cfg.vtpass_variation_code || "")}" style="width:115px;"></td>
+            <td><input type="text" class="store-inp-sid" placeholder="service ID" value="${escapeHtml(cfg.vtugate_service_id || "")}" style="width:95px;"></td>
+            <td><input type="text" class="store-inp-vid" placeholder="plan or product code" value="${escapeHtml(cfg.vtugate_plan_code || cfg.vtugate_product_code || "")}" style="width:115px;"></td>
             <td>
               <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:600;">
                 <input type="checkbox" class="store-inp-active" ${p.is_active ? "checked" : ""} style="width:auto;">
@@ -610,7 +609,7 @@
           : "";
         const costProfitLine =
           o.payment_status === "paid" && o.provider_cost_kobo !== null && o.provider_cost_kobo !== undefined
-            ? `<div style="font-size:10px;color:#0f172a;">VTpass Cost: ${escapeHtml(formatKobo(o.provider_cost_kobo))} · Profit: ${escapeHtml(formatKobo(Number(o.product_amount_kobo || 0) - Number(o.provider_cost_kobo || 0)))}</div>`
+            ? `<div style="font-size:10px;color:#0f172a;">VTUGATE Cost: ${escapeHtml(formatKobo(o.provider_cost_kobo))} · Profit: ${escapeHtml(formatKobo(Number(o.product_amount_kobo || 0) - Number(o.provider_cost_kobo || 0)))}</div>`
             : "";
 
         return `
@@ -637,7 +636,7 @@
       .join("");
 
     tbody.querySelectorAll("[data-requery-order]").forEach((btn) => {
-      btn.addEventListener("click", () => requeryOrder(btn.getAttribute("data-requery-order")));
+      btn.addEventListener("click", () => requeryOrder(btn.getAttribute("data-requery-order"), btn));
     });
     tbody.querySelectorAll("[data-resend-email]").forEach((btn) => {
       btn.addEventListener("click", () => resendPinEmail(btn.getAttribute("data-resend-email"), btn));
@@ -752,7 +751,8 @@
     const rowCat = row.getAttribute("data-product-category");
     const isAirtime = rowCat === "airtime" || isAirtimeProduct(product);
     const isDataBundle = rowCat === "data_bundle" || isDataBundleProduct(product);
-    const vtpassServiceId = String(row.querySelector(".store-inp-sid")?.value || "").trim() || null;
+    const vtugateServiceIdRaw = String(row.querySelector(".store-inp-sid")?.value || "").trim();
+    const vtugateServiceId = vtugateServiceIdRaw ? Number(vtugateServiceIdRaw) : null;
     const isActive = Boolean(row.querySelector(".store-inp-active")?.checked);
 
     let updatePayload;
@@ -801,6 +801,10 @@
         setProductStatusMessage("Minimum airtime amount cannot exceed maximum airtime amount.", true);
         return;
       }
+      if (maxNaira > 5000) {
+        setProductStatusMessage("Maximum airtime amount cannot exceed VTUGATE's ₦5,000 per-request limit.", true);
+        return;
+      }
       const markupValue = markupType === "percent" ? rawMarkup : Math.round(rawMarkup * 100);
       updatePayload = {
         action: "update_product",
@@ -809,17 +813,17 @@
         markup_value: markupValue,
         min_amount_kobo: minNaira * 100,
         max_amount_kobo: maxNaira * 100,
-        vtpass_service_id: vtpassServiceId,
-        vtpass_variation_code: null,
+        vtugate_service_id: vtugateServiceId,
+        vtugate_plan_code: null,
         is_active: isActive,
       };
     } else {
       const sellingPriceKobo = inputNairaToKobo(row.querySelector(".store-inp-price")?.value);
       const providerCostKobo = inputNairaToKobo(row.querySelector(".store-inp-cost")?.value);
-      const vtpassVariationCode = String(row.querySelector(".store-inp-vid")?.value || "").trim() || null;
+      const vtugatePlanCode = String(row.querySelector(".store-inp-vid")?.value || "").trim() || null;
 
       if (sellingPriceKobo === null || providerCostKobo === null) {
-        setProductStatusMessage("Please enter valid amounts (₦0 or higher) for Student Price and VTpass Cost.", true);
+        setProductStatusMessage("Please enter valid amounts (₦0 or higher) for Student Price and VTUGATE Cost.", true);
         return;
       }
       updatePayload = {
@@ -827,8 +831,8 @@
         product_id: productId,
         selling_price_kobo: sellingPriceKobo,
         provider_cost_kobo: providerCostKobo,
-        vtpass_service_id: vtpassServiceId,
-        vtpass_variation_code: vtpassVariationCode,
+        vtugate_service_id: vtugateServiceId,
+        vtugate_plan_code: vtugatePlanCode,
         is_active: isActive,
       };
     }
@@ -856,7 +860,7 @@
   async function saveStoreSettings() {
     const thresholdKobo = inputNairaToKobo(document.getElementById("storeCfgLowBal")?.value || "0");
     if (thresholdKobo === null) {
-      setStatusMessage("Please enter a valid Low VTpass Wallet Alert Threshold (₦0 or higher).", true);
+      setStatusMessage("Please enter a valid Low VTUGATE Wallet Alert Threshold (₦0 or higher).", true);
       return;
     }
 
@@ -923,25 +927,82 @@
     }
   }
 
-  async function requeryOrder(orderId) {
-    setStatusMessage("Checking provider delivery status...");
+  function setRequeryStatusMessage(msg, outcome) {
+    const el = document.getElementById("examStoreStatusMsg");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.style.color =
+      outcome === "failure" ? "#b91c1c" : outcome === "pending" ? "#a16207" : "#006b40";
+  }
+
+  async function requeryOrder(orderId, btn) {
+    if (!orderId) {
+      setRequeryStatusMessage("Could not check provider delivery status: order ID is missing.", "failure");
+      return;
+    }
+
+    const prevLabel = btn ? btn.textContent : "Check Provider Delivery Status";
+    const prevDisabled = btn ? btn.disabled : false;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Checking...";
+    }
+    setRequeryStatusMessage("Checking provider delivery status...", "pending");
+
     try {
       const res = await invokeAdminAction({ action: "requery_order", order_id: orderId });
       await loadExamStoreAdmin();
-      setStatusMessage(`Provider delivery check complete: ${res.fulfilment_status || "updated"}`);
+      const fulfilmentStatus = String(res.fulfilment_status || "").toLowerCase();
+
+      if (fulfilmentStatus === "fulfilled") {
+        const emailStatus = String(res.email_delivery_status || "").toLowerCase();
+        const emailMessage = emailStatus ? ` PIN email status: ${emailStatus}.` : "";
+        setRequeryStatusMessage(
+          `Provider confirmed delivery; PIN is available.${emailMessage}`,
+          "success"
+        );
+      } else if (
+        res.pending === true ||
+        ["pending", "vending", "vending_pending"].includes(fulfilmentStatus)
+      ) {
+        setRequeryStatusMessage(
+          res.message || "Provider status is still pending. No new purchase was made.",
+          "pending"
+        );
+      } else {
+        setRequeryStatusMessage(
+          res.message ||
+            (fulfilmentStatus === "manual_review"
+              ? "Provider check requires manual review."
+              : fulfilmentStatus === "vending_failed"
+                ? "Provider confirmed that delivery failed."
+                : `Provider check returned an unexpected status: ${fulfilmentStatus || "unknown"}.`),
+          "failure"
+        );
+      }
     } catch (err) {
-      setStatusMessage(err?.message || "Could not check provider delivery status. Please try again.", true);
+      await loadExamStoreAdmin();
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not check provider delivery status. Please try again.";
+      setRequeryStatusMessage(message, "failure");
+    } finally {
+      if (btn) {
+        btn.disabled = prevDisabled;
+        btn.textContent = prevLabel;
+      }
     }
   }
 
   async function syncDataCatalog() {
     const btn = document.getElementById("syncDataCatalogBtn");
-    const prevLabel = btn ? btn.textContent : "↻ Sync VTpass Data Catalogue";
+    const prevLabel = btn ? btn.textContent : "↻ Sync VTUGATE Data Catalogue";
     if (btn) {
       btn.disabled = true;
       btn.textContent = "Syncing...";
     }
-    setProductStatusMessage("Syncing Data Bundle catalogue from VTpass...");
+    setProductStatusMessage("Syncing Data Bundle catalogue from VTUGATE...");
     try {
       const res = await invokeAdminAction({ action: "sync_data_catalog" });
       await loadExamStoreAdmin();
@@ -952,7 +1013,7 @@
         errCount > 0
       );
     } catch (err) {
-      setProductStatusMessage(err?.message || "Could not sync VTpass Data Catalogue.", true);
+      setProductStatusMessage(err?.message || "Could not sync VTUGATE Data Catalogue.", true);
     } finally {
       if (btn && btn.isConnected) {
         btn.disabled = false;

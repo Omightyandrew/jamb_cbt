@@ -1,8 +1,7 @@
 (function () {
   "use strict";
 
-  // Keep actual Paystack checkout and VTpass vending disabled until webhook routing
-  // and Sandbox E2E verification are completed in a later phase.
+  // Store checkout remains disabled until sandbox verification and cutover approval.
   const STORE_CHECKOUT_ENABLED = true;
 
   // Canonical product catalog slots (names/descriptions only; prices & availability come strictly from DB)
@@ -44,6 +43,22 @@
       name: "WAEC Result Checker PIN",
       description: "Official WAEC Result Checker scratch card PIN and serial number.",
       category: "waec_pin",
+      premium_plan_days: null,
+      requires_profile_code: false,
+    },
+    {
+      slug: "nabteb-pin",
+      name: "NABTEB PIN",
+      description: "Official NABTEB examination PIN.",
+      category: "nabteb_pin",
+      premium_plan_days: null,
+      requires_profile_code: false,
+    },
+    {
+      slug: "neco-pin",
+      name: "NECO PIN",
+      description: "NECO PIN availability is pending VTUGATE catalogue support.",
+      category: "neco_pin",
       premium_plan_days: null,
       requires_profile_code: false,
     },
@@ -623,7 +638,12 @@
       return products.filter((p) => p.category === "data_bundle_network");
     }
     if (category === "exam_pins") {
-      return products.filter((p) => p.category === "jamb_epin" || p.category === "waec_pin");
+      return products.filter((p) =>
+        p.category === "jamb_epin" ||
+        p.category === "waec_pin" ||
+        p.category === "nabteb_pin" ||
+        p.category === "neco_pin"
+      );
     }
     if (category === "bundles") {
       return products.filter((p) => p.category === "bundle");
@@ -1263,13 +1283,18 @@
       const serialLabel = isWaecProduct
         ? "Serial Number (required for WAEC result checking)"
         : "Serial Number";
+      const serialHtml = data.serial_number
+        ? `<div><small>${escapeHtml(serialLabel)}</small><div><strong>${escapeHtml(data.serial_number)}</strong></div></div>`
+        : isWaecProduct
+          ? `<div><small>Serial Number</small><div><strong>Unavailable (VTUGATE sandbox)</strong></div></div>`
+          : "";
 
       body.innerHTML = `
         <div class="ep-pin-box">
           <div><small>Product</small><div><strong>${escapeHtml(data.product_name)}</strong></div></div>
           <div><small>Order Reference (keep for support)</small><div>${escapeHtml(data.order_reference)}</div></div>
           <div><small>Your PIN</small><div class="ep-pin-value" id="storeDecryptedPin">${escapeHtml(data.pin)}</div></div>
-          ${data.serial_number ? `<div><small>${escapeHtml(serialLabel)}</small><div><strong>${escapeHtml(data.serial_number)}</strong></div></div>` : ""}
+          ${serialHtml}
         </div>
         <button type="button" class="ep-store-btn" id="copyStorePinBtn" style="width:100%;">Copy PIN</button>
       `;

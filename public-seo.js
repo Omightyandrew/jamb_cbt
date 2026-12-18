@@ -65,7 +65,8 @@
     ["Airtime Recharge", "/airtime-recharge/", "phone"],
     ["Data Bundles", "/data-bundles/", "wifi"],
     ["WAEC Result Checker PIN", "/waec-result-checker-pin/", "ticket"],
-    ["JAMB ePIN", "/jamb-epin/", "jamb"]
+    ["JAMB ePIN", "/jamb-epin/", "jamb"],
+    ["NABTEB PIN", "/nabteb-pin/", "ticket"]
   ];
 
   var desktopNavigation = [
@@ -82,6 +83,7 @@
     ["Data Bundles", "/data-bundles/", "wifi"],
     ["WAEC Result Checker PIN", "/waec-result-checker-pin/", "ticket"],
     ["JAMB ePIN", "/jamb-epin/", "jamb"],
+    ["NABTEB PIN", "/nabteb-pin/", "ticket"],
     ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "exam"],
     ["Download App", "/download/", "download"]
   ];
@@ -544,6 +546,7 @@
               '<li><a href="/data-bundles/">Data Bundles</a></li>' +
               '<li><a href="/waec-result-checker-pin/">WAEC Result Checker PIN</a></li>' +
               '<li><a href="/jamb-epin/">JAMB ePIN</a></li>' +
+              '<li><a href="/nabteb-pin/">NABTEB PIN</a></li>' +
             "</ul><h2>Resources</h2><ul>" +
               '<li><a href="/jamb/cbt/">JAMB CBT Practice</a></li>' +
               '<li><a href="/jamb/syllabus/">JAMB Syllabus</a></li>' +
