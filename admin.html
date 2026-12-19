@@ -2068,7 +2068,7 @@ Reports are calculated from your existing Supabase tables.
           <th>Order Reference</th>
           <th>Product</th>
           <th>Product Price &amp; Fee</th>
-          <th>Paystack Status</th>
+          <th>Payment Method &amp; Status</th>
           <th>PIN Delivery</th>
           <th>Customer Viewed PIN</th>
           <th>Action</th>
@@ -2076,6 +2076,66 @@ Reports are calculated from your existing Supabase tables.
       </thead>
       <tbody id="storeOrdersBody">
         <tr><td colspan="7" class="empty-payments">No store orders loaded.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h4 style="margin:0 0 10px;font-size:14px;">Student Wallets, Deposits &amp; Reconciliation</h4>
+  <p id="examStoreWalletStatusMsg" style="margin:0 0 10px;font-size:12px;font-weight:700;"></p>
+  <div class="subscription-summary" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;">
+    <div><span>Total Wallet Liability</span><strong id="walletStatLiability">₦0</strong><small id="walletStatActiveCount">0 active</small></div>
+    <div><span>Net Deposits Credited</span><strong id="walletStatCredited">₦0</strong><small id="walletStatCreditedCount">0 deposits</small></div>
+    <div><span>Manual Review Deposits</span><strong id="walletStatReview">0</strong></div>
+    <div><span>Frozen Wallets</span><strong id="walletStatFrozen">0</strong></div>
+    <div><span>Pending Refund Obligations</span><strong id="walletStatRefunds">0</strong></div>
+    <div><span>Outstanding Recovery</span><strong id="walletStatRecovery">₦0</strong></div>
+  </div>
+
+  <div class="subscription-toolbar" style="grid-template-columns:2fr auto;margin-bottom:10px;">
+    <input id="storeWalletSearch" type="search" placeholder="Filter wallets by Student User ID or Account Number..." oninput="window.examStoreAdmin?.renderWallets?.()">
+    <button type="button" onclick="window.examStoreAdmin?.load()">↻ Refresh Wallets</button>
+  </div>
+  <div class="payment-table-wrap" style="margin-bottom:18px;">
+    <table class="payment-table">
+      <thead>
+        <tr>
+          <th>Student User ID</th>
+          <th>Balance &amp; Recovery</th>
+          <th>Virtual Account</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="storeWalletsBody">
+        <tr><td colspan="5" class="empty-payments">Open Exam Store to load wallets.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="subscription-toolbar" style="grid-template-columns:2fr 1fr auto;margin-bottom:10px;">
+    <input id="storeDepositSearch" type="search" placeholder="Filter deposits by reference, payment ID, or user ID..." oninput="window.examStoreAdmin?.renderDeposits?.()">
+    <select id="storeDepositFilter" onchange="window.examStoreAdmin?.renderDeposits?.()">
+      <option value="">All deposit statuses</option>
+      <option value="credited">Credited</option>
+      <option value="manual_review">Manual Review</option>
+      <option value="failed">Failed</option>
+      <option value="reversed">Reversed</option>
+    </select>
+    <button type="button" onclick="window.examStoreAdmin?.load()">↻ Refresh Deposits</button>
+  </div>
+  <div class="payment-table-wrap" style="margin-bottom:18px;">
+    <table class="payment-table">
+      <thead>
+        <tr>
+          <th>Reference / Payment ID</th>
+          <th>Student User ID</th>
+          <th>Gross / Fee / Net</th>
+          <th>Status</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody id="storeDepositsBody">
+        <tr><td colspan="5" class="empty-payments">Open Exam Store to load deposits.</td></tr>
       </tbody>
     </table>
   </div>
@@ -10072,7 +10132,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261210"></script>
+<script src="admin-store.js?v=20261219-wallet1"></script>
 
 </body>
 </html>

@@ -19,6 +19,9 @@
   };
   let orderSearchTimer = null;
   let orderSearchSeq = 0;
+  let walletFreezeInFlight = false;
+  let walletAdjustInFlight = false;
+  let pendingWalletAdjustment = null;
 
   function getAdminClient() {
     if (typeof initAdminSupabase === "function") {
@@ -122,6 +125,9 @@
         settingsRes,
         adminSettingsRes,
         auditRes,
+        walletSummaryRes,
+        walletsListRes,
+        walletDepositsRes,
       ] = await Promise.allSettled([
         invokeAdminAction({ action: "list_products" }),
         invokeAdminAction({
@@ -134,10 +140,16 @@
         client.from("exam_store_settings").select("*").eq("id", 1).maybeSingle(),
         client.from("exam_store_admin_settings").select("*").eq("id", 1).maybeSingle(),
         client.from("exam_store_audit_logs").select("*").order("created_at", { ascending: false }).limit(50),
+        invokeAdminAction({ action: "wallet_summary" }),
+        invokeAdminAction({ action: "list_wallets", limit: 100 }),
+        invokeAdminAction({ action: "list_wallet_deposits", limit: 100 }),
       ]);
 
       storeState.errors = { products: null, orders: null, summary: null, balance: null };
       storeState.searchOrders = null;
+      storeState.walletSummary = walletSummaryRes.status === "fulfilled" ? walletSummaryRes.value?.summary || null : null;
+      storeState.wallets = walletsListRes.status === "fulfilled" ? walletsListRes.value?.wallets || [] : [];
+      storeState.walletDeposits = walletDepositsRes.status === "fulfilled" ? walletDepositsRes.value?.deposits || [] : [];
 
       if (productsRes.status === "fulfilled") {
         storeState.products = productsRes.value.products || [];
@@ -585,13 +597,18 @@
         const emailErrorHtml = o.email_last_error
           ? `<div style="font-size:10px;color:#b91c1c;margin-top:2px;">${escapeHtml(String(o.email_last_error).slice(0, 140))}</div>`
           : "";
+        const canRetryWalletRefund =
+          o.payment_method === "wallet" &&
+          String(o.wallet_refund_status || "").startsWith("manual_review_");
         const actionBtnHtml = canRequery
           ? `<button type="button" class="payment-action" data-requery-order="${escapeHtml(o.id)}">Check Provider Delivery Status</button>`
-          : canResendEmail
-            ? `<button type="button" class="payment-action" data-resend-email="${escapeHtml(o.id)}">Retry Email</button>`
-            : canRecoverEmail
-              ? `<button type="button" class="payment-action" data-recover-email="${escapeHtml(o.id)}">Check Email Status</button>`
-              : "—";
+          : canRetryWalletRefund
+            ? `<button type="button" class="payment-action" data-retry-wallet-refund="${escapeHtml(o.id)}">Retry Wallet Refund</button>`
+            : canResendEmail
+              ? `<button type="button" class="payment-action" data-resend-email="${escapeHtml(o.id)}">Retry Email</button>`
+              : canRecoverEmail
+                ? `<button type="button" class="payment-action" data-recover-email="${escapeHtml(o.id)}">Check Email Status</button>`
+                : "—";
         const isAirtimeOrder =
           o.pin_delivery_status === "not_applicable" ||
           (o.face_value_kobo !== null && o.face_value_kobo !== undefined && Number(o.face_value_kobo) > 0);
@@ -622,7 +639,10 @@
               <div style="font-size:10px;color:#334155;">Email: ${escapeHtml(o.delivery_email || "Account email (legacy)")}</div>
             </td>
             <td>${escapeHtml(formatKobo(o.product_amount_kobo))}${faceMarkupLine}<div style="font-size:10px;color:#637169;">Fee: ${escapeHtml(formatKobo(o.customer_paystack_fee_kobo))}</div>${costProfitLine}</td>
-            <td><span class="payment-badge ${escapeHtml(o.payment_status)}">Pay: ${escapeHtml(o.payment_status)}</span></td>
+            <td>
+              <span class="payment-badge ${escapeHtml(o.payment_status)}">${escapeHtml((o.payment_method || "paystack").toUpperCase())}: ${escapeHtml(o.payment_status)}</span>
+              ${o.wallet_refund_status && o.wallet_refund_status !== "not_applicable" ? `<div style="font-size:10px;color:#92400e;margin-top:3px;">Refund: ${escapeHtml(o.wallet_refund_status)}</div>` : ""}
+            </td>
             <td><span class="payment-badge ${fulfilmentBadgeClass}">Fulfil: ${escapeHtml(o.fulfilment_status)}</span></td>
             <td>
               ${deliveryLine}
@@ -637,6 +657,9 @@
 
     tbody.querySelectorAll("[data-requery-order]").forEach((btn) => {
       btn.addEventListener("click", () => requeryOrder(btn.getAttribute("data-requery-order"), btn));
+    });
+    tbody.querySelectorAll("[data-retry-wallet-refund]").forEach((btn) => {
+      btn.addEventListener("click", () => retryWalletRefundOrder(btn.getAttribute("data-retry-wallet-refund"), btn));
     });
     tbody.querySelectorAll("[data-resend-email]").forEach((btn) => {
       btn.addEventListener("click", () => resendPinEmail(btn.getAttribute("data-resend-email"), btn));
@@ -666,11 +689,235 @@
       .join("");
   }
 
+  function setWalletStatusMessage(msg, isError = false) {
+    const el = document.getElementById("examStoreWalletStatusMsg");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.style.color = isError ? "#b91c1c" : "#15803d";
+  }
+
+  function renderWalletSummary() {
+    const s = storeState.walletSummary || {};
+    const set = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    set("walletStatLiability", formatKobo(s.total_balance_kobo || 0));
+    set("walletStatActiveCount", `${Number(s.active_wallets || 0)} active`);
+    set("walletStatCredited", formatKobo(s.total_net_credited_kobo || 0));
+    set("walletStatCreditedCount", `${Number(s.credited_deposits || 0)} deposits`);
+    set("walletStatReview", String(Number(s.manual_review_deposits || 0)));
+    set("walletStatFrozen", String(Number(s.frozen_wallets || 0)));
+    set("walletStatRefunds", String(Number(s.pending_refund_obligations || 0)));
+    set("walletStatRecovery", formatKobo(s.total_outstanding_recovery_kobo || 0));
+  }
+
+  function renderWalletsTable() {
+    const tbody = document.getElementById("storeWalletsBody");
+    if (!tbody) return;
+    const search = String(document.getElementById("storeWalletSearch")?.value || "").trim().toLowerCase();
+    const rows = (storeState.wallets || []).filter((w) => {
+      if (!search) return true;
+      const va = w.virtual_account || {};
+      return `${w.user_id} ${va.account_number || ""} ${va.bank_name || ""}`.toLowerCase().includes(search);
+    });
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-payments">No matching student wallets.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows
+      .map((w) => {
+        const va = w.virtual_account;
+        const vaHtml = va
+          ? `<strong>${escapeHtml(va.account_number)}</strong><div style="font-size:11px;color:#637169;">${escapeHtml(va.bank_name)}${va.is_test ? " (Test)" : ""}</div>`
+          : `<span style="font-size:11px;color:#637169;">Not created</span>`;
+        const isFrozen = w.status === "frozen";
+        return `
+          <tr>
+            <td style="font-size:11px;"><strong>${escapeHtml(w.user_id)}</strong></td>
+            <td>
+              <strong>${escapeHtml(formatKobo(w.balance_kobo))}</strong>
+              ${Number(w.outstanding_recovery_kobo || 0) > 0 ? `<div style="font-size:10px;color:#b91c1c;">Recovery: ${escapeHtml(formatKobo(w.outstanding_recovery_kobo))}</div>` : ""}
+            </td>
+            <td>${vaHtml}</td>
+            <td>
+              <span class="payment-badge ${isFrozen ? "failed" : "active"}">${escapeHtml(w.status)}</span>
+              ${w.frozen_reason ? `<div style="font-size:10px;color:#b91c1c;">${escapeHtml(w.frozen_reason)}</div>` : ""}
+            </td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${va ? `<button type="button" class="payment-action" data-reconcile-wallet="${escapeHtml(w.user_id)}">Reconcile</button>` : ""}
+                <button type="button" class="payment-action" data-toggle-freeze="${escapeHtml(w.user_id)}" data-next-freeze="${isFrozen ? "unfreeze" : "freeze"}">${isFrozen ? "Unfreeze" : "Freeze"}</button>
+                <button type="button" class="payment-action" data-adjust-wallet="${escapeHtml(w.user_id)}">Adjust</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    tbody.querySelectorAll("[data-reconcile-wallet]").forEach((btn) => {
+      btn.addEventListener("click", () => reconcileStudentWallet(btn.getAttribute("data-reconcile-wallet"), btn));
+    });
+    tbody.querySelectorAll("[data-toggle-freeze]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        toggleFreezeWallet(btn.getAttribute("data-toggle-freeze"), btn.getAttribute("data-next-freeze") === "freeze", btn)
+      );
+    });
+    tbody.querySelectorAll("[data-adjust-wallet]").forEach((btn) => {
+      btn.addEventListener("click", () => adjustStudentWallet(btn.getAttribute("data-adjust-wallet"), btn));
+    });
+  }
+
+  function renderDepositsTable() {
+    const tbody = document.getElementById("storeDepositsBody");
+    if (!tbody) return;
+    const search = String(document.getElementById("storeDepositSearch")?.value || "").trim().toLowerCase();
+    const filter = String(document.getElementById("storeDepositFilter")?.value || "").trim().toLowerCase();
+    const rows = (storeState.walletDeposits || []).filter((d) => {
+      if (filter && d.status !== filter) return false;
+      if (search) {
+        const hay = `${d.provider_reference} ${d.provider_payment_id} ${d.user_id}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    });
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-payments">No matching wallet deposits.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows
+      .map((d) => `
+        <tr>
+          <td><strong>${escapeHtml(d.provider_reference)}</strong><div style="font-size:10px;color:#637169;">${escapeHtml(d.provider_payment_id)}</div></td>
+          <td style="font-size:11px;">${escapeHtml(d.user_id)}</td>
+          <td>
+            <strong>Net: ${escapeHtml(formatKobo(d.net_amount_kobo))}</strong>
+            <div style="font-size:10px;color:#637169;">Gross: ${escapeHtml(formatKobo(d.gross_amount_kobo))} · Fee: ${escapeHtml(formatKobo(d.provider_fee_kobo))}</div>
+          </td>
+          <td><span class="payment-badge ${d.status === "credited" ? "active" : d.status === "manual_review" ? "pending" : "failed"}">${escapeHtml(d.status)}</span></td>
+          <td style="font-size:11px;">${escapeHtml(d.review_reason || d.created_at)}</td>
+        </tr>
+      `)
+      .join("");
+  }
+
+  async function reconcileStudentWallet(userId, btn) {
+    if (!userId) return;
+    if (btn) btn.disabled = true;
+    setWalletStatusMessage(`Reconciling deposits for ${userId}...`);
+    try {
+      const res = await invokeAdminAction({ action: "reconcile_wallet_account", user_id: userId });
+      await loadExamStoreAdmin();
+      setWalletStatusMessage(
+        `Reconciled ${Number(res.checked || 0)} payment(s): ${Number(res.credited_count || 0)} credited, ${Number(res.manual_review_count || 0)} manual review.`
+      );
+    } catch (err) {
+      setWalletStatusMessage(err?.message || "Reconciliation failed.", true);
+    } finally {
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
+  }
+
+  async function toggleFreezeWallet(userId, shouldFreeze, btn) {
+    if (walletFreezeInFlight) return;
+    const reason = window.prompt(
+      shouldFreeze ? "Enter mandatory reason to freeze this wallet:" : "Enter mandatory reason to unfreeze this wallet:"
+    );
+    if (!reason || !reason.trim()) return;
+    walletFreezeInFlight = true;
+    if (btn) btn.disabled = true;
+    setWalletStatusMessage(shouldFreeze ? "Freezing wallet..." : "Unfreezing wallet...");
+    try {
+      await invokeAdminAction({
+        action: shouldFreeze ? "freeze_wallet" : "unfreeze_wallet",
+        user_id: userId,
+        reason: reason.trim(),
+      });
+      await loadExamStoreAdmin();
+      setWalletStatusMessage(`Wallet ${shouldFreeze ? "frozen" : "unfrozen"} successfully.`);
+    } catch (err) {
+      setWalletStatusMessage(err?.message || "Could not update wallet status.", true);
+    } finally {
+      walletFreezeInFlight = false;
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
+  }
+
+  async function adjustStudentWallet(userId, btn) {
+    if (walletAdjustInFlight) return;
+    const dir = String(window.prompt("Direction ('credit' or 'debit'):", "credit") || "").trim().toLowerCase();
+    if (dir !== "credit" && dir !== "debit") return;
+    const naira = Number(window.prompt("Amount in Naira (e.g. 500):") || "");
+    if (!Number.isFinite(naira) || naira <= 0) {
+      setWalletStatusMessage("Invalid adjustment amount.", true);
+      return;
+    }
+    const reason = String(window.prompt("Mandatory adjustment reason:") || "").trim();
+    if (!reason) {
+      setWalletStatusMessage("Adjustment reason is mandatory.", true);
+      return;
+    }
+    const amountKobo = Math.round(naira * 100);
+    const signature = `${userId}|${dir}|${amountKobo}|${reason}`;
+    if (!pendingWalletAdjustment || pendingWalletAdjustment.signature !== signature) {
+      pendingWalletAdjustment = {
+        signature,
+        idempotencyKey: `adm_${userId}_${Date.now()}`,
+      };
+    }
+    const idempotencyKey = pendingWalletAdjustment.idempotencyKey;
+
+    walletAdjustInFlight = true;
+    if (btn) btn.disabled = true;
+    setWalletStatusMessage("Applying wallet adjustment...");
+    try {
+      const res = await invokeAdminAction({
+        action: "adjust_wallet",
+        user_id: userId,
+        direction: dir,
+        amount_kobo: amountKobo,
+        reason,
+        idempotency_key: idempotencyKey,
+      });
+      pendingWalletAdjustment = null;
+      await loadExamStoreAdmin();
+      setWalletStatusMessage(`Adjustment applied. New balance: ${formatKobo(res.balance_kobo || 0)}.`);
+    } catch (err) {
+      setWalletStatusMessage(err?.message || "Wallet adjustment failed.", true);
+    } finally {
+      walletAdjustInFlight = false;
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
+  }
+
+  async function retryWalletRefundOrder(orderId, btn) {
+    const reason = String(window.prompt("Enter reason for retrying wallet refund:") || "").trim();
+    if (!reason) return;
+    if (btn) btn.disabled = true;
+    setWalletStatusMessage("Retrying wallet refund...");
+    try {
+      const res = await invokeAdminAction({ action: "retry_wallet_refund", order_id: orderId, reason });
+      await loadExamStoreAdmin();
+      setWalletStatusMessage(
+        res.success ? "Wallet refund completed." : `Refund requires attention: ${res.code || res.wallet_refund_status}`,
+        !res.success
+      );
+    } catch (err) {
+      setWalletStatusMessage(err?.message || "Refund retry failed.", true);
+    } finally {
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
+  }
+
   function renderAll() {
     renderSummary();
     renderSettingsForm();
     renderProductsTable();
     renderOrdersTable();
+    renderWalletSummary();
+    renderWalletsTable();
+    renderDepositsTable();
     renderAuditLogs();
   }
 
@@ -1028,6 +1275,8 @@
     renderProducts: renderProductsTable,
     syncDataCatalog,
     renderOrders: renderOrdersTable,
+    renderWallets: renderWalletsTable,
+    renderDeposits: renderDepositsTable,
     onOrderSearchInput,
     searchOrders: searchOrdersFromBackend,
   };

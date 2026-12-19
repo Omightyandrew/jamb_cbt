@@ -3,6 +3,8 @@
 
   // Store checkout remains disabled until sandbox verification and cutover approval.
   const STORE_CHECKOUT_ENABLED = true;
+  // Wallet UI remains disabled until sandbox UI testing is explicitly approved.
+  const STORE_WALLET_ENABLED = false;
 
   // Canonical product catalog slots (names/descriptions only; prices & availability come strictly from DB)
   const STORE_CATALOG_SLOTS = [
@@ -152,6 +154,10 @@
   let dataBundlesByNetwork = new Map();
   let dataBundlePricingLoadFailed = false;
   let studentOrders = [];
+  let studentWallet = null;
+  let studentVirtualAccount = null;
+  let studentWalletDeposits = [];
+  let walletLoadError = null;
   let studentAuthEmail = "";
   let storeLoaded = false;
   let checkoutInFlight = false;
@@ -198,23 +204,38 @@
     banner.innerHTML = `<span>${icon}</span><div>${escapeHtml(message)}</div>`;
   }
 
-  async function extractFunctionErrorMessage(error, data, fallback) {
-    if (data?.message) return String(data.message);
+  async function extractFunctionErrorPayload(error, data, fallback) {
+    if (data && typeof data === "object") {
+      return {
+        payload: data,
+        message: data.message ? String(data.message) : fallback,
+      };
+    }
     if (error?.context && typeof error.context.text === "function") {
       try {
         const rawText = await error.context.text();
         if (rawText) {
           try {
             const parsed = JSON.parse(rawText);
-            if (parsed?.message) return String(parsed.message);
+            if (parsed && typeof parsed === "object") {
+              return {
+                payload: parsed,
+                message: parsed.message ? String(parsed.message) : fallback,
+              };
+            }
           } catch (_) {
-            return rawText;
+            return { payload: null, message: rawText };
           }
         }
       } catch (_) {}
     }
-    if (error?.message) return String(error.message);
-    return fallback;
+    if (error?.message) return { payload: null, message: String(error.message) };
+    return { payload: null, message: fallback };
+  }
+
+  async function extractFunctionErrorMessage(error, data, fallback) {
+    const { message } = await extractFunctionErrorPayload(error, data, fallback);
+    return message;
   }
 
   async function loadPaystackPopup() {
@@ -425,7 +446,7 @@
           .order("sort_order", { ascending: true }),
         client
           .from("exam_store_orders")
-          .select("id, order_reference, product_id, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_status, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
+          .select("id, order_reference, product_id, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_method, payment_status, wallet_refund_status, wallet_refunded_at, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
           .order("created_at", { ascending: false })
           .limit(20),
       ]);
@@ -506,6 +527,45 @@
       }
 
       studentOrders = Array.isArray(ordersRes.data) ? ordersRes.data : [];
+
+      // Wallet reads are isolated so a wallet error never breaks Store products or Paystack checkout.
+      studentWallet = null;
+      studentVirtualAccount = null;
+      studentWalletDeposits = [];
+      walletLoadError = null;
+      if (STORE_WALLET_ENABLED) {
+        try {
+          const [wRes, vaRes, depRes] = await Promise.allSettled([
+            client
+              .from("exam_store_wallets")
+              .select("user_id, balance_kobo, status, frozen_reason, outstanding_recovery_kobo")
+              .maybeSingle(),
+            client
+              .from("exam_store_wallet_virtual_accounts")
+              .select("id, account_number, bank_name, account_name, is_test, active, created_at")
+              .maybeSingle(),
+            client
+              .from("exam_store_wallet_deposits")
+              .select("id, provider_reference, gross_amount_kobo, provider_fee_kobo, net_amount_kobo, status, review_reason, is_test, credited_at, created_at")
+              .order("created_at", { ascending: false })
+              .limit(30),
+          ]);
+          if (wRes.status === "fulfilled" && !wRes.value.error) {
+            studentWallet = wRes.value.data || null;
+          } else if (wRes.status === "fulfilled" && wRes.value.error) {
+            walletLoadError = wRes.value.error.message || "Unable to load wallet.";
+          }
+          if (vaRes.status === "fulfilled" && !vaRes.value.error) {
+            studentVirtualAccount = vaRes.value.data || null;
+          }
+          if (depRes.status === "fulfilled" && !depRes.value.error && Array.isArray(depRes.value.data)) {
+            studentWalletDeposits = depRes.value.data;
+          }
+        } catch (wErr) {
+          walletLoadError = wErr?.message || "Unable to load wallet.";
+        }
+      }
+
       storeLoaded = true;
       renderServicesPanel({});
     } catch (err) {
@@ -751,6 +811,10 @@
         order.face_value_kobo !== undefined &&
         Number(order.face_value_kobo) > 0);
 
+    if (paymentStatus === "refunded") {
+      return "Order failed — Your wallet has been refunded.";
+    }
+
     if (isAirtimeOrder) {
       if (paymentStatus === "paid" && fulfilmentStatus === "fulfilled") {
         return "Successful";
@@ -859,6 +923,9 @@
     const fulfilmentStatus = String(order.fulfilment_status || "").toLowerCase();
     const { kind } = classifyOrderKind(order);
 
+    if (paymentStatus === "refunded") {
+      return { label: "Refunded", cls: "is-pending" };
+    }
     if (paymentStatus === "paid" && fulfilmentStatus === "fulfilled") {
       return { label: kind === "pin" ? "PIN Ready" : "Successful", cls: "is-success" };
     }
@@ -891,12 +958,55 @@
     return order.product_name_snapshot;
   }
 
+  function renderWalletDepositsBody() {
+    if (!studentWalletDeposits.length) {
+      return `
+        <div class="ep-opay-card">
+          <p class="ep-order-empty">No wallet deposits recorded yet. Tap Fund Wallet to view your bank transfer details.</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="ep-opay-card ep-history-card">
+        <div class="ep-history-list">
+          ${studentWalletDeposits
+            .map((d) => {
+              const st = String(d.status || "").toLowerCase();
+              const statusMeta =
+                st === "credited"
+                  ? { label: "Credited", cls: "is-success" }
+                  : st === "manual_review"
+                    ? { label: "Under Review", cls: "is-pending" }
+                    : st === "reversed"
+                      ? { label: "Reversed", cls: "is-failed" }
+                      : { label: "Failed", cls: "is-failed" };
+              return `
+                <div class="ep-history-row ep-wallet-dep-row">
+                  <div class="ep-history-row-left">
+                    <strong>+${escapeHtml(formatKoboToNaira(d.net_amount_kobo))} Net</strong>
+                    <span>Gross: ${escapeHtml(formatKoboToNaira(d.gross_amount_kobo))} · Fee: ${escapeHtml(formatKoboToNaira(d.provider_fee_kobo))}</span>
+                    <span>${escapeHtml(formatOrderTime(d.created_at))}${d.provider_reference ? ` · ${escapeHtml(d.provider_reference)}` : ""}</span>
+                  </div>
+                  <div class="ep-history-row-right">
+                    <span class="ep-history-status ${statusMeta.cls}">${escapeHtml(statusMeta.label)}</span>
+                    ${st === "manual_review" && d.review_reason ? `<small class="ep-wallet-review-note">${escapeHtml(d.review_reason)}</small>` : ""}
+                  </div>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
   function renderHistoryPage() {
     const chips = [
       { id: "all", label: "All" },
       { id: "airtime", label: "Airtime" },
       { id: "data", label: "Data" },
       { id: "exam_pins", label: "Exam Pins" },
+      ...(STORE_WALLET_ENABLED ? [{ id: "deposits", label: "Wallet Deposits" }] : []),
     ];
 
     const filtered =
@@ -905,7 +1015,9 @@
         : studentOrders.filter((o) => getOrderFilterCategory(o) === activeHistoryFilter);
 
     let listBodyHtml = "";
-    if (!studentOrders.length) {
+    if (STORE_WALLET_ENABLED && activeHistoryFilter === "deposits") {
+      listBodyHtml = renderWalletDepositsBody();
+    } else if (!studentOrders.length) {
       listBodyHtml = `
         <div class="ep-opay-card">
           <p class="ep-order-empty">You have not made any Exam Store, Airtime, or Data purchases yet.</p>
@@ -1185,6 +1297,28 @@
       `;
     }
 
+    let walletCardHtml = "";
+    if (STORE_WALLET_ENABLED) {
+      const balKobo = Number(studentWallet?.balance_kobo || 0);
+      const isFrozen = studentWallet?.status === "frozen";
+      walletCardHtml = `
+        <div class="ep-wallet-card" id="epStoreWalletCard">
+          <div class="ep-wallet-card-main">
+            <div>
+              <span class="ep-wallet-label">ExamPilot Wallet Balance</span>
+              <strong class="ep-wallet-balance">${escapeHtml(formatKoboToNaira(balKobo))}</strong>
+              ${isFrozen ? `<span class="ep-wallet-frozen-tag">Wallet Frozen — Contact support</span>` : ""}
+              ${walletLoadError ? `<span class="ep-wallet-error-tag">${escapeHtml(walletLoadError)}</span>` : ""}
+            </div>
+            <div class="ep-wallet-card-actions">
+              <button type="button" class="ep-store-btn" id="openFundWalletBtn" ${isFrozen ? "disabled" : ""}>Fund Wallet</button>
+              <button type="button" class="ep-store-btn secondary" id="openWalletDepositsBtn">Deposits</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     root.innerHTML = `
       <div class="ep-services-wrap">
         <div class="ep-services-hero">
@@ -1195,6 +1329,7 @@
           <span class="ep-services-pill">🔒 Secure ePIN Delivery</span>
         </div>
 
+        ${walletCardHtml}
         ${bannersHtml}
 
         <div id="storeCheckoutStatusBanner" class="ep-store-banner is-info" ${checkoutStatusState ? "" : "hidden"}>
@@ -1216,6 +1351,11 @@
     `;
 
     document.getElementById("refreshStoreOrdersBtn")?.addEventListener("click", loadExamStoreData);
+    document.getElementById("openFundWalletBtn")?.addEventListener("click", openFundWalletModal);
+    document.getElementById("openWalletDepositsBtn")?.addEventListener("click", () => {
+      activeHistoryFilter = "deposits";
+      setActiveServiceCategory("history");
+    });
     document.getElementById("servicesBackBtn")?.addEventListener("click", () => setActiveServiceCategory(null));
     document.getElementById("historyBackBtn")?.addEventListener("click", () => setActiveServiceCategory(historyReturnCategory));
 
@@ -1377,6 +1517,172 @@
     return network === "9mobile" ? "9mobile" : "unknown";
   }
 
+  async function openFundWalletModal() {
+    if (!STORE_WALLET_ENABLED) return;
+    const client = getClient();
+    if (!client) {
+      setCheckoutStatus("Unable to connect to ExamPilot right now.", "error");
+      return;
+    }
+
+    let modal = document.getElementById("storeFundWalletModal");
+    if (!modal && typeof document !== "undefined" && document.body) {
+      modal = document.createElement("div");
+      modal.id = "storeFundWalletModal";
+      modal.className = "dashboard-modal-backdrop ep-checkout-modal-backdrop";
+      modal.setAttribute("aria-hidden", "true");
+      modal.innerHTML = `
+        <div class="dashboard-modal ep-checkout-modal" role="dialog" aria-modal="true" aria-labelledby="storeFundWalletTitle">
+          <div class="dashboard-modal-head">
+            <div>
+              <h2 id="storeFundWalletTitle">Fund ExamPilot Wallet</h2>
+              <p>Bank transfer to your dedicated ExamPilot account</p>
+            </div>
+            <button type="button" id="storeFundWalletCloseBtn" aria-label="Close">×</button>
+          </div>
+          <div id="storeFundWalletBody" class="ep-fund-wallet-body"></div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+    if (!modal) return;
+
+    const bodyEl = document.getElementById("storeFundWalletBody");
+    const closeBtn = document.getElementById("storeFundWalletCloseBtn");
+    const hideModal = () => {
+      modal.classList.remove("show");
+      modal.setAttribute("aria-hidden", "true");
+    };
+    if (closeBtn) closeBtn.onclick = hideModal;
+    modal.onclick = (e) => {
+      if (e.target === modal) hideModal();
+    };
+
+    const renderFundBody = (statusMsg = "", isErr = false) => {
+      if (!bodyEl) return;
+      const msgHtml = statusMsg
+        ? `<div class="ep-store-banner ${isErr ? "is-paused" : "is-info"}" style="margin-bottom:10px;"><span>${isErr ? "⚠️" : "ℹ️"}</span><div>${escapeHtml(statusMsg)}</div></div>`
+        : "";
+      const rulesHtml = `
+        <div class="ep-wallet-rules-box">
+          <strong>Deposit Rules &amp; Fees</strong>
+          <ul>
+            <li>Minimum deposit: ₦100 · Maximum single deposit: ₦20,000</li>
+            <li>Maximum wallet balance: ₦50,000</li>
+            <li>Provider fee: ₦50 flat (&lt; ₦5,000) or 1% (&ge; ₦5,000) — only net amount is credited</li>
+          </ul>
+        </div>
+      `;
+
+      if (studentVirtualAccount) {
+        bodyEl.innerHTML = `
+          ${msgHtml}
+          <div class="ep-va-details-card">
+            <div class="ep-va-row"><span>Bank Name</span><strong>${escapeHtml(studentVirtualAccount.bank_name)}</strong></div>
+            <div class="ep-va-row">
+              <span>Account Number</span>
+              <div class="ep-va-acct-copy">
+                <strong id="epVaAccountNumber">${escapeHtml(studentVirtualAccount.account_number)}</strong>
+                <button type="button" class="ep-store-btn secondary" id="epCopyVaBtn">Copy</button>
+              </div>
+            </div>
+            <div class="ep-va-row"><span>Account Name</span><strong>${escapeHtml(studentVirtualAccount.account_name)}</strong></div>
+          </div>
+          ${rulesHtml}
+          <div class="ep-checkout-actions" style="margin-top:12px;">
+            <button type="button" class="ep-store-btn secondary" id="epReconcileWalletBtn">I've Transferred — Refresh</button>
+            <button type="button" class="ep-store-btn" id="epFundDoneBtn">Done</button>
+          </div>
+        `;
+        document.getElementById("epFundDoneBtn")?.addEventListener("click", hideModal);
+        document.getElementById("epCopyVaBtn")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard?.writeText(String(studentVirtualAccount.account_number || ""));
+            showStoreToast("Account number copied.");
+          } catch (_) {
+            showStoreToast("Copy account number manually.");
+          }
+        });
+        document.getElementById("epReconcileWalletBtn")?.addEventListener("click", async () => {
+          const btn = document.getElementById("epReconcileWalletBtn");
+          if (btn) { btn.disabled = true; btn.textContent = "Checking..."; }
+          try {
+            const { data, error } = await client.functions.invoke("store-wallet-reconcile", { body: {} });
+            if (error || !data?.success) {
+              const errMsg = await extractFunctionErrorMessage(error, data, "Could not refresh deposits.");
+              renderFundBody(errMsg, true);
+              return;
+            }
+            await loadExamStoreData();
+            const summary =
+              data.credited_count > 0
+                ? `Credited ${data.credited_count} new deposit(s). Balance: ${formatKoboToNaira(data.balance_kobo)}.`
+                : data.manual_review_count > 0
+                  ? `${data.manual_review_count} deposit(s) require manual review.`
+                  : "No new deposits found yet. If you just transferred, wait a moment and try again.";
+            renderFundBody(summary, false);
+          } catch (err) {
+            renderFundBody(err?.message || "Could not refresh deposits. Please try again.", true);
+          } finally {
+            const rBtn = document.getElementById("epReconcileWalletBtn");
+            if (rBtn) { rBtn.disabled = false; rBtn.textContent = "I've Transferred — Refresh"; }
+          }
+        });
+        return;
+      }
+
+      bodyEl.innerHTML = `
+        ${msgHtml}
+        <p class="ep-checkout-help" style="margin-bottom:10px;">
+          Generate your permanent bank account number for wallet top-ups. In live mode, banks require your 11-digit BVN or NIN once to open the account (never stored by ExamPilot).
+        </p>
+        <div class="ep-checkout-field" id="epKycFieldWrap">
+          <label for="epFundKycType">Verification Type (Live accounts only)</label>
+          <select id="epFundKycType">
+            <option value="">Not required in sandbox / check first</option>
+            <option value="bvn">BVN (11 digits)</option>
+            <option value="nin">NIN (11 digits)</option>
+          </select>
+          <input type="text" id="epFundKycValue" inputmode="numeric" maxlength="11" placeholder="11-digit BVN or NIN (if required)" style="margin-top:6px;" />
+        </div>
+        ${rulesHtml}
+        <div class="ep-checkout-actions" style="margin-top:12px;">
+          <button type="button" class="ep-store-btn secondary" id="epCancelCreateVaBtn">Cancel</button>
+          <button type="button" class="ep-store-btn" id="epCreateVaBtn">Generate Account Number</button>
+        </div>
+      `;
+      document.getElementById("epCancelCreateVaBtn")?.addEventListener("click", hideModal);
+      document.getElementById("epCreateVaBtn")?.addEventListener("click", async () => {
+        const btn = document.getElementById("epCreateVaBtn");
+        const kycType = String(document.getElementById("epFundKycType")?.value || "").trim();
+        const kycVal = String(document.getElementById("epFundKycValue")?.value || "").trim();
+        if (kycType && !/^\d{11}$/.test(kycVal)) {
+          renderFundBody("Please enter a valid 11-digit BVN or NIN.", true);
+          return;
+        }
+        const reqBody = kycType === "bvn" ? { bvn: kycVal } : kycType === "nin" ? { nin: kycVal } : {};
+        if (btn) { btn.disabled = true; btn.textContent = "Generating..."; }
+        try {
+          const { data, error } = await client.functions.invoke("store-wallet-virtual-account", { body: reqBody });
+          if (error || !data?.success || !data?.virtual_account) {
+            const errMsg = await extractFunctionErrorMessage(error, data, "Could not generate virtual account.");
+            renderFundBody(errMsg, true);
+            return;
+          }
+          studentVirtualAccount = data.virtual_account;
+          await loadExamStoreData();
+          renderFundBody("Your permanent virtual account is ready.", false);
+        } catch (err) {
+          renderFundBody(err?.message || "Could not generate virtual account.", true);
+        }
+      });
+    };
+
+    renderFundBody();
+    modal.classList.add("show");
+    modal.setAttribute("aria-hidden", "false");
+  }
+
   function promptCheckoutDetailsInModal(product, defaultEmail, onContinue, onBusyChange) {
     const isAirtime = product.category === "airtime";
     const isDataBundle = product.category === "data_bundle_network";
@@ -1471,6 +1777,20 @@
                   <div class="ep-checkout-breakdown-row is-total"><span>Total to Pay</span><strong id="storeBreakdownTotal">—</strong></div>
                 </div>
                 <span class="ep-checkout-help" id="storeCheckoutAmountHelp">Enter a whole Naira amount. Server verifies final pricing before payment.</span>
+              </div>
+              <div class="ep-checkout-field" id="storeCheckoutPayMethodWrap" hidden>
+                <label>Payment Method</label>
+                <div class="ep-pay-method-group">
+                  <label class="ep-pay-method-opt">
+                    <input type="radio" name="storePayMethod" value="wallet" id="storePayMethodWallet" />
+                    <span>ExamPilot Wallet (<strong id="storeCheckoutWalletBal">₦0</strong>)</span>
+                  </label>
+                  <label class="ep-pay-method-opt">
+                    <input type="radio" name="storePayMethod" value="paystack" id="storePayMethodPaystack" checked />
+                    <span>Paystack (Card / Bank / USSD)</span>
+                  </label>
+                </div>
+                <span class="ep-checkout-help" id="storeCheckoutWalletNote" hidden></span>
               </div>
               <div id="storeCheckoutModalError" class="ep-checkout-error" hidden></div>
               <div class="ep-checkout-actions">
@@ -1850,12 +2170,48 @@
         }
 
         showFormError("");
+        const selectedPaymentMethod =
+          STORE_WALLET_ENABLED && document.getElementById("storePayMethodWallet")?.checked
+            ? "wallet"
+            : "paystack";
+
+        if (selectedPaymentMethod === "wallet") {
+          if (walletLoadError) {
+            showValidationError("Could not verify your wallet balance right now. Please refresh or pay with Paystack.");
+            return;
+          }
+          if (studentWallet?.status === "frozen") {
+            showValidationError("Your wallet is currently frozen. Please pay with Paystack or contact support.");
+            return;
+          }
+          let orderTotalKobo = 0;
+          if (isAirtime) {
+            orderTotalKobo = Number(
+              computeAirtimeBreakdownKobo(airtimeAmountNaira * 100, product.airtime_pricing)?.totalKobo || 0
+            );
+          } else if (isDataBundle) {
+            const matchedPlan = (product.plans || []).find((pl) => pl.slug === dataPlanSlug);
+            orderTotalKobo = Number(matchedPlan?.effective_price_kobo || 0);
+          } else {
+            orderTotalKobo = Number(product.selling_price_kobo || 0);
+          }
+          const balKobo = Number(studentWallet?.balance_kobo || 0);
+          if (orderTotalKobo > 0 && (!studentWallet || balKobo < orderTotalKobo)) {
+            const shortfallKobo = Math.max(0, orderTotalKobo - balKobo);
+            showValidationError(
+              `Insufficient wallet balance (${formatKoboToNaira(balKobo)} available, ${formatKoboToNaira(orderTotalKobo)} required — short by ${formatKoboToNaira(shortfallKobo)}). Fund your wallet or select Paystack to continue.`
+            );
+            return;
+          }
+        }
+
         const checkoutDetails = {
           deliveryEmail,
           jambProfileCode,
           customerPhone,
           airtimeAmountNaira,
           dataPlanSlug,
+          paymentMethod: selectedPaymentMethod,
         };
         if (isAirtime || isDataBundle) {
           showCheckoutConfirmation(checkoutDetails);
@@ -1863,6 +2219,33 @@
         }
         await beginCheckout(checkoutDetails);
       };
+
+      const payMethodWrap = document.getElementById("storeCheckoutPayMethodWrap");
+      const walletRadio = document.getElementById("storePayMethodWallet");
+      const paystackRadio = document.getElementById("storePayMethodPaystack");
+      const walletBalEl = document.getElementById("storeCheckoutWalletBal");
+      const walletNoteEl = document.getElementById("storeCheckoutWalletNote");
+      if (payMethodWrap) {
+        if (STORE_WALLET_ENABLED) {
+          payMethodWrap.hidden = false;
+          const balKobo = Number(studentWallet?.balance_kobo || 0);
+          const isFrozen = studentWallet?.status === "frozen";
+          if (walletBalEl) walletBalEl.textContent = formatKoboToNaira(balKobo);
+          if (walletRadio) walletRadio.disabled = isFrozen;
+          if (paystackRadio) paystackRadio.checked = true;
+          if (walletNoteEl) {
+            if (isFrozen) {
+              walletNoteEl.hidden = false;
+              walletNoteEl.textContent = "Your wallet is frozen. You can still pay with Paystack.";
+            } else {
+              walletNoteEl.hidden = true;
+            }
+          }
+        } else {
+          payMethodWrap.hidden = true;
+          if (paystackRadio) paystackRadio.checked = true;
+        }
+      }
 
       modal.classList.add("show");
       modal.setAttribute("aria-hidden", "false");
@@ -1957,17 +2340,69 @@
             throw new Error("Please select a data bundle plan.");
           }
 
-          setCheckoutStatus("Preparing your order...", "info");
+          const selectedPaymentMethod =
+            STORE_WALLET_ENABLED && checkoutDetails.paymentMethod === "wallet" ? "wallet" : "paystack";
+
+          setCheckoutStatus(
+            selectedPaymentMethod === "wallet"
+              ? "Processing wallet payment..."
+              : "Preparing your order...",
+            "info"
+          );
           const { data: orderData, error: orderErr } = await client.functions.invoke("store-create-order", {
             body: {
               product_slug: isDataBundle ? dataPlanSlug : product.slug,
               quantity: 1,
               delivery_email: deliveryEmail,
+              payment_method: selectedPaymentMethod,
               ...(jambProfileCode ? { jamb_profile_code: jambProfileCode } : {}),
               ...(isAirtime ? { customer_phone: customerPhone, airtime_amount_naira: airtimeAmountNaira } : {}),
               ...(isDataBundle ? { customer_phone: customerPhone } : {}),
             },
           });
+
+          if (selectedPaymentMethod === "wallet") {
+            if (orderErr || (!orderData?.success && !orderData?.pending)) {
+              const errInfo = await extractFunctionErrorPayload(
+                orderErr,
+                orderData,
+                "Wallet checkout could not be completed."
+              );
+              const errPayload = errInfo.payload || {};
+              const errMsg = errInfo.message;
+              const refundNote = errPayload.wallet_refunded
+                ? /refunded/i.test(errMsg)
+                  ? ""
+                  : " Your wallet has been refunded."
+                : errPayload.wallet_manual_review_required
+                  ? /manual review/i.test(errMsg)
+                    ? ""
+                    : " Refund requires Admin manual review — please contact support."
+                  : "";
+              await loadExamStoreData();
+              throw new Error(`${errMsg}${refundNote}`);
+            }
+
+            if (orderData.fulfilment_status === "fulfilled") {
+              setCheckoutStatus(
+                isAirtime
+                  ? `Airtime top-up Successful for ${orderData.order_reference}.`
+                  : isDataBundle
+                    ? `Data bundle Successful for ${orderData.order_reference}.`
+                    : `Wallet purchase confirmed for ${orderData.order_reference}. Tap "View PIN" in History.`,
+                "success"
+              );
+            } else {
+              setCheckoutStatus(
+                orderData.message ||
+                  `Wallet payment confirmed for ${orderData.order_reference}. Delivery is pending; refresh History shortly.`,
+                "info"
+              );
+            }
+            await loadExamStoreData();
+            modalControls.finish({ cancelled: false });
+            return;
+          }
 
           if (orderErr || !orderData?.success) {
             const msg = await extractFunctionErrorMessage(orderErr, orderData, "Could not start order checkout.");
