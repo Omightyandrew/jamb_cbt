@@ -21,7 +21,75 @@
   let orderSearchSeq = 0;
   let walletFreezeInFlight = false;
   let walletAdjustInFlight = false;
+  let walletPauseToggleInFlight = false;
   let pendingWalletAdjustment = null;
+
+  const LOG_TAB_STATUS_OPTIONS = {
+    all_activity: [
+      { value: "", label: "All statuses" },
+      { value: "fulfilled", label: "Fulfilled" },
+      { value: "vending_failed", label: "Vending Failed" },
+      { value: "manual_review", label: "Manual Review" },
+      { value: "credited", label: "Deposit Credited" },
+      { value: "failed", label: "Failed" },
+      { value: "refunded", label: "Refunded" },
+      { value: "reversed", label: "Reversed" },
+    ],
+    orders_fulfilment: [
+      { value: "", label: "All statuses" },
+      { value: "paid", label: "Paid" },
+      { value: "fulfilled", label: "Fulfilled" },
+      { value: "pending", label: "Pending" },
+      { value: "vending_pending", label: "Vending Pending" },
+      { value: "vending_failed", label: "Vending Failed" },
+      { value: "manual_review", label: "Manual Review" },
+      { value: "failed", label: "Failed" },
+    ],
+    payments_wallet: [
+      { value: "", label: "All statuses" },
+      { value: "paid", label: "Paystack Paid" },
+      { value: "deposit_credit", label: "Deposit Credit" },
+      { value: "order_debit", label: "Order Debit" },
+      { value: "order_refund", label: "Order Refund" },
+      { value: "admin_credit", label: "Admin Credit" },
+      { value: "admin_debit", label: "Admin Debit" },
+      { value: "reversal_recovery_debit", label: "Reversal Recovery" },
+      { value: "manual_review", label: "Manual Review" },
+      { value: "failed", label: "Failed" },
+      { value: "reversed", label: "Reversed" },
+    ],
+    admin_activity: [
+      { value: "", label: "All actions" },
+      { value: "wallet_frozen", label: "Wallet Frozen" },
+      { value: "wallet_unfrozen", label: "Wallet Unfrozen" },
+      { value: "wallet_admin_credit", label: "Admin Credit" },
+      { value: "wallet_admin_debit", label: "Admin Debit" },
+      { value: "wallet_admin_reconcile", label: "Admin Reconcile" },
+      { value: "wallet_admin_refund_retry", label: "Refund Retry" },
+      { value: "store_technical_error", label: "Technical Error" },
+    ],
+    technical_logs: [
+      { value: "", label: "All statuses" },
+      { value: "processed", label: "Webhook Processed" },
+      { value: "ignored", label: "Webhook Ignored" },
+      { value: "manual_review", label: "Manual Review" },
+      { value: "failed", label: "Failed" },
+      { value: "vending_failed", label: "Vending Failed" },
+      { value: "vending_pending", label: "Vending Pending" },
+      { value: "provider_api_error", label: "Provider API Error" },
+      { value: "provider_network_error", label: "Provider Network Error" },
+    ],
+  };
+
+  const storeLogsState = {
+    tab: "all_activity",
+    cursorStack: [],
+    currentCursor: null,
+    nextCursor: null,
+    hasMore: false,
+    loading: false,
+    items: [],
+  };
 
   function getAdminClient() {
     if (typeof initAdminSupabase === "function") {
@@ -124,7 +192,6 @@
         balanceRes,
         settingsRes,
         adminSettingsRes,
-        auditRes,
         walletSummaryRes,
         walletsListRes,
         walletDepositsRes,
@@ -139,7 +206,6 @@
         invokeAdminAction({ action: "get_balance" }),
         client.from("exam_store_settings").select("*").eq("id", 1).maybeSingle(),
         client.from("exam_store_admin_settings").select("*").eq("id", 1).maybeSingle(),
-        client.from("exam_store_audit_logs").select("*").order("created_at", { ascending: false }).limit(50),
         invokeAdminAction({ action: "wallet_summary" }),
         invokeAdminAction({ action: "list_wallets", limit: 100 }),
         invokeAdminAction({ action: "list_wallet_deposits", limit: 100 }),
@@ -183,7 +249,6 @@
 
       if (settingsRes.status === "fulfilled") storeState.settings = settingsRes.value.data || null;
       if (adminSettingsRes.status === "fulfilled") storeState.adminSettings = adminSettingsRes.value.data || null;
-      if (auditRes.status === "fulfilled") storeState.auditLogs = auditRes.value.data || [];
 
       renderAll();
 
@@ -259,6 +324,21 @@
     if (annEnabledEl) annEnabledEl.checked = Boolean(s.announcement_enabled);
     if (annTextEl) annTextEl.value = s.announcement_text || "";
     if (threshEl) threshEl.value = koboToInputNaira(adm.low_balance_threshold_kobo || 0);
+
+    const walletPaused = s.wallet_paused !== false;
+    const walletBadgeEl = document.getElementById("storeWalletPauseBadge");
+    const walletPauseMsgEl = document.getElementById("storeCfgWalletPauseMsg");
+    const walletToggleBtn = document.getElementById("storeWalletPauseToggleBtn");
+    if (walletBadgeEl) {
+      walletBadgeEl.textContent = walletPaused ? "Wallet: Paused" : "Wallet: Active";
+      walletBadgeEl.className = `payment-badge ${walletPaused ? "pending" : "active"}`;
+    }
+    if (walletPauseMsgEl) {
+      walletPauseMsgEl.value = s.wallet_pause_message || "";
+    }
+    if (walletToggleBtn && !walletPauseToggleInFlight) {
+      walletToggleBtn.textContent = walletPaused ? "Resume Wallet" : "Pause Wallet";
+    }
   }
 
   function isDataBundleProduct(p) {
@@ -669,24 +749,249 @@
     });
   }
 
-  function renderAuditLogs() {
-    const tbody = document.getElementById("storeAuditBody");
-    if (!tbody) return;
-    if (!storeState.auditLogs.length) {
-      tbody.innerHTML = `<tr><td colspan="4" class="empty-payments">No store audit logs recorded yet.</td></tr>`;
-      return;
+  function setLogsStatusMessage(msg, isError = false) {
+    const el = document.getElementById("storeLogsStatusMsg");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.style.color = isError ? "#b91c1c" : "#15803d";
+  }
+
+  function syncStoreLogsFilterControls() {
+    const tab = storeLogsState.tab;
+    const statusEl = document.getElementById("storeLogsStatus");
+    const catEl = document.getElementById("storeLogsCategory");
+    const actEl = document.getElementById("storeLogsActionFilter");
+
+    document.querySelectorAll("[data-store-log-tab]").forEach((btn) => {
+      const isActive = btn.getAttribute("data-store-log-tab") === tab;
+      btn.classList.toggle("is-active", isActive);
+      btn.setAttribute("aria-selected", isActive ? "true" : "false");
+      btn.style.background = isActive ? "#0e3b25" : "";
+      btn.style.color = isActive ? "#ffffff" : "";
+    });
+
+    if (statusEl) {
+      const prev = statusEl.value;
+      const opts = LOG_TAB_STATUS_OPTIONS[tab] || [{ value: "", label: "All statuses" }];
+      statusEl.innerHTML = opts
+        .map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`)
+        .join("");
+      statusEl.value = opts.some((o) => o.value === prev) ? prev : "";
+    }
+    if (catEl) catEl.style.display = tab === "orders_fulfilment" ? "" : "none";
+    if (actEl) actEl.style.display = tab === "admin_activity" ? "" : "none";
+  }
+
+  function renderStoreLogsTable() {
+    const thead = document.getElementById("storeLogsThead");
+    const tbody = document.getElementById("storeLogsBody");
+    const pageInfo = document.getElementById("storeLogsPageInfo");
+    const prevBtn = document.getElementById("storeLogsPrevBtn");
+    const nextBtn = document.getElementById("storeLogsNextBtn");
+    if (!thead || !tbody) return;
+
+    const tab = storeLogsState.tab;
+    const colsByTab = {
+      all_activity: ["Timestamp", "Type", "Reference", "User / Actor", "Status", "Amount", "Summary"],
+      orders_fulfilment: ["Timestamp", "Order Ref", "Product / Category", "Payment", "Fulfilment", "Email / PIN", "Amount"],
+      payments_wallet: ["Timestamp", "Source", "Reference", "User ID", "Gross / Fee / Net", "Status", "Detail"],
+      admin_activity: ["Timestamp", "Actor ID", "Action", "Target", "Details"],
+      technical_logs: ["Timestamp", "Source", "Event", "Reference", "Status", "Summary"],
+    };
+    const headers = colsByTab[tab] || colsByTab.all_activity;
+    thead.innerHTML = `<tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr>`;
+
+    if (storeLogsState.loading) {
+      tbody.innerHTML = `<tr><td colspan="${headers.length}" class="empty-payments">Loading logs...</td></tr>`;
+    } else if (!storeLogsState.items.length) {
+      tbody.innerHTML = `<tr><td colspan="${headers.length}" class="empty-payments">No matching log records found.</td></tr>`;
+    } else {
+      tbody.innerHTML = storeLogsState.items
+        .map((item) => {
+          if (tab === "orders_fulfilment") {
+            return `
+              <tr>
+                <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
+                <td><strong>${escapeHtml(item.order_reference)}</strong><div style="font-size:10px;color:#637169;">${escapeHtml(item.user_id)}</div></td>
+                <td>${escapeHtml(item.product_name)}<div style="font-size:10px;color:#637169;">${escapeHtml(item.category)}</div></td>
+                <td><span class="payment-badge ${escapeHtml(item.payment_status)}">${escapeHtml(String(item.payment_method || "paystack").toUpperCase())}: ${escapeHtml(item.payment_status)}</span></td>
+                <td><span class="payment-badge">${escapeHtml(item.fulfilment_status)}</span>${item.wallet_refund_status && item.wallet_refund_status !== "not_applicable" ? `<div style="font-size:10px;color:#92400e;">Refund: ${escapeHtml(item.wallet_refund_status)}</div>` : ""}</td>
+                <td style="font-size:11px;">Email: ${escapeHtml(item.email_delivery_status)}<br>PIN: ${escapeHtml(item.pin_delivery_status)}</td>
+                <td>${escapeHtml(formatKobo(item.amount_kobo || 0))}</td>
+              </tr>
+            `;
+          }
+          if (tab === "payments_wallet") {
+            return `
+              <tr>
+                <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
+                <td>${escapeHtml(item.source)}</td>
+                <td><strong>${escapeHtml(item.reference || "—")}</strong>${item.provider_id ? `<div style="font-size:10px;color:#637169;">${escapeHtml(item.provider_id)}</div>` : ""}</td>
+                <td style="font-size:11px;">${escapeHtml(item.user_id || "—")}</td>
+                <td style="font-size:11px;">Gross: ${escapeHtml(formatKobo(item.gross_amount_kobo || 0))}<br>Fee: ${escapeHtml(formatKobo(item.fee_kobo || 0))} · Net: ${escapeHtml(formatKobo(item.net_amount_kobo || 0))}</td>
+                <td><span class="payment-badge">${escapeHtml(item.status)}</span></td>
+                <td style="font-size:11px;">${escapeHtml(item.detail || "—")}</td>
+              </tr>
+            `;
+          }
+          if (tab === "admin_activity") {
+            const detailText = item.new_state ? JSON.stringify(item.new_state).slice(0, 140) : "—";
+            return `
+              <tr>
+                <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
+                <td style="font-size:11px;">${escapeHtml(item.actor_user_id || "system")}</td>
+                <td><strong>${escapeHtml(item.action)}</strong></td>
+                <td style="font-size:11px;">${escapeHtml(item.entity_type)} (${escapeHtml(item.entity_id)})</td>
+                <td style="font-size:11px;color:#637169;">${escapeHtml(detailText)}</td>
+              </tr>
+            `;
+          }
+          if (tab === "technical_logs") {
+            return `
+              <tr>
+                <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
+                <td>${escapeHtml(item.source)}</td>
+                <td>${escapeHtml(item.event_type)}</td>
+                <td style="font-size:11px;">${escapeHtml(item.reference || "—")}</td>
+                <td><span class="payment-badge">${escapeHtml(item.status)}</span></td>
+                <td style="font-size:11px;">${escapeHtml(item.summary || "—")}</td>
+              </tr>
+            `;
+          }
+          return `
+            <tr>
+              <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
+              <td>${escapeHtml(item.activity_type)}</td>
+              <td style="font-size:11px;"><strong>${escapeHtml(item.reference || "—")}</strong></td>
+              <td style="font-size:11px;">${escapeHtml(item.user_id || "system")}</td>
+              <td><span class="payment-badge">${escapeHtml(item.status)}</span></td>
+              <td>${item.amount_kobo !== null && item.amount_kobo !== undefined ? escapeHtml(formatKobo(item.amount_kobo)) : "—"}</td>
+              <td style="font-size:11px;">${escapeHtml(item.summary || "—")}</td>
+            </tr>
+          `;
+        })
+        .join("");
     }
 
-    tbody.innerHTML = storeState.auditLogs
-      .map((log) => `
-        <tr>
-          <td>${escapeHtml(log.created_at)}</td>
-          <td><strong>${escapeHtml(log.action)}</strong></td>
-          <td>${escapeHtml(log.entity_type)} (${escapeHtml(log.entity_id)})</td>
-          <td style="font-size:11px;color:#637169;">${escapeHtml(log.actor_user_id || "system")}</td>
-        </tr>
-      `)
-      .join("");
+    if (pageInfo) {
+      const pageNum = storeLogsState.cursorStack.length + 1;
+      const moreTxt = storeLogsState.hasMore ? "More records available" : "End of results";
+      pageInfo.textContent = `Page ${pageNum} · ${storeLogsState.items.length} item(s) · ${moreTxt}`;
+    }
+    if (prevBtn) prevBtn.disabled = storeLogsState.loading || storeLogsState.cursorStack.length === 0;
+    if (nextBtn) nextBtn.disabled = storeLogsState.loading || !storeLogsState.hasMore || !storeLogsState.nextCursor;
+  }
+
+  async function fetchStoreLogsPage(cursor = null) {
+    storeLogsState.loading = true;
+    setLogsStatusMessage("");
+    renderStoreLogsTable();
+    try {
+      const search = String(document.getElementById("storeLogsSearch")?.value || "").trim();
+      const dateFrom = String(document.getElementById("storeLogsDateFrom")?.value || "").trim();
+      const dateToRaw = String(document.getElementById("storeLogsDateTo")?.value || "").trim();
+      const dateTo = dateToRaw ? `${dateToRaw}T23:59:59.999Z` : "";
+      const status = String(document.getElementById("storeLogsStatus")?.value || "").trim();
+      const category = String(document.getElementById("storeLogsCategory")?.value || "").trim();
+      const actionFilter = String(document.getElementById("storeLogsActionFilter")?.value || "").trim();
+
+      const payload = {
+        action: "list_store_logs",
+        tab: storeLogsState.tab,
+        limit: 25,
+        ...(cursor ? { cursor } : {}),
+        ...(search ? { search } : {}),
+        ...(dateFrom ? { date_from: dateFrom } : {}),
+        ...(dateTo ? { date_to: dateTo } : {}),
+        ...(status ? { status } : {}),
+        ...(storeLogsState.tab === "orders_fulfilment" && category ? { category } : {}),
+        ...(storeLogsState.tab === "admin_activity" && actionFilter ? { action_filter: actionFilter } : {}),
+      };
+
+      const res = await invokeAdminAction(payload);
+      storeLogsState.currentCursor = cursor;
+      storeLogsState.items = Array.isArray(res.items) ? res.items : [];
+      storeLogsState.hasMore = Boolean(res.pagination?.has_more);
+      storeLogsState.nextCursor = res.pagination?.next_cursor || null;
+    } catch (err) {
+      storeLogsState.items = [];
+      storeLogsState.hasMore = false;
+      storeLogsState.nextCursor = null;
+      setLogsStatusMessage(err?.message || "Failed to load Store logs.", true);
+    } finally {
+      storeLogsState.loading = false;
+      renderStoreLogsTable();
+    }
+  }
+
+  function openLogsModal() {
+    const modal = document.getElementById("storeLogsModal");
+    if (!modal) return;
+    if (!modal.dataset.boundTabs) {
+      modal.dataset.boundTabs = "1";
+      modal.querySelectorAll("[data-store-log-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const nextTab = btn.getAttribute("data-store-log-tab") || "all_activity";
+          if (storeLogsState.loading) return;
+          storeLogsState.tab = nextTab;
+          storeLogsState.cursorStack = [];
+          storeLogsState.currentCursor = null;
+          storeLogsState.nextCursor = null;
+          syncStoreLogsFilterControls();
+          fetchStoreLogsPage(null);
+        });
+      });
+    }
+    storeLogsState.cursorStack = [];
+    storeLogsState.currentCursor = null;
+    storeLogsState.nextCursor = null;
+    syncStoreLogsFilterControls();
+    modal.classList.add("open");
+    modal.style.display = "flex";
+    modal.setAttribute("aria-hidden", "false");
+    fetchStoreLogsPage(null);
+  }
+
+  function closeLogsModal() {
+    const modal = document.getElementById("storeLogsModal");
+    if (!modal) return;
+    modal.classList.remove("open");
+    modal.style.display = "none";
+    modal.setAttribute("aria-hidden", "true");
+  }
+
+  function applyLogsFilters() {
+    if (storeLogsState.loading) return;
+    storeLogsState.cursorStack = [];
+    storeLogsState.currentCursor = null;
+    storeLogsState.nextCursor = null;
+    fetchStoreLogsPage(null);
+  }
+
+  function resetLogsFilters() {
+    if (storeLogsState.loading) return;
+    ["storeLogsSearch", "storeLogsDateFrom", "storeLogsDateTo", "storeLogsStatus", "storeLogsCategory", "storeLogsActionFilter"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    applyLogsFilters();
+  }
+
+  function refreshLogs() {
+    if (storeLogsState.loading) return;
+    fetchStoreLogsPage(storeLogsState.currentCursor);
+  }
+
+  function nextLogsPage() {
+    if (storeLogsState.loading || !storeLogsState.hasMore || !storeLogsState.nextCursor) return;
+    storeLogsState.cursorStack.push(storeLogsState.currentCursor);
+    fetchStoreLogsPage(storeLogsState.nextCursor);
+  }
+
+  function prevLogsPage() {
+    if (storeLogsState.loading || storeLogsState.cursorStack.length === 0) return;
+    const prevCursor = storeLogsState.cursorStack.pop() || null;
+    fetchStoreLogsPage(prevCursor);
   }
 
   function setWalletStatusMessage(msg, isError = false) {
@@ -918,7 +1223,6 @@
     renderWalletSummary();
     renderWalletsTable();
     renderDepositsTable();
-    renderAuditLogs();
   }
 
   async function toggleProductAvailability(productId, nextActive) {
@@ -1269,9 +1573,58 @@
     }
   }
 
+  async function toggleWalletPause() {
+    if (walletPauseToggleInFlight) return;
+    const currentPaused = storeState.settings?.wallet_paused !== false;
+    const nextPaused = !currentPaused;
+    const pauseMsg = String(document.getElementById("storeCfgWalletPauseMsg")?.value || "").trim();
+    if (pauseMsg.length > 300) {
+      setWalletStatusMessage("Wallet pause message must be 300 characters or fewer.", true);
+      return;
+    }
+    const btn = document.getElementById("storeWalletPauseToggleBtn");
+    const prevText = btn ? btn.textContent : "";
+    walletPauseToggleInFlight = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = nextPaused ? "Pausing..." : "Resuming...";
+    }
+    setWalletStatusMessage(nextPaused ? "Pausing wallet..." : "Resuming wallet...");
+    try {
+      await invokeAdminAction({
+        action: "update_settings",
+        wallet_paused: nextPaused,
+        wallet_pause_message: pauseMsg,
+      });
+      await loadExamStoreAdmin();
+      setWalletStatusMessage(
+        nextPaused ? "Wallet paused and recorded in audit log." : "Wallet resumed and recorded in audit log."
+      );
+    } catch (err) {
+      setWalletStatusMessage(err?.message || "Could not update wallet pause status.", true);
+    } finally {
+      walletPauseToggleInFlight = false;
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent =
+          storeState.settings?.wallet_paused !== false ? "Resume Wallet" : "Pause Wallet";
+      } else if (btn) {
+        btn.textContent = prevText;
+      }
+    }
+  }
+
   window.examStoreAdmin = {
     load: loadExamStoreAdmin,
     saveSettings: saveStoreSettings,
+    toggleWalletPause,
+    openLogsModal,
+    closeLogsModal,
+    applyLogsFilters,
+    resetLogsFilters,
+    refreshLogs,
+    nextLogsPage,
+    prevLogsPage,
     renderProducts: renderProductsTable,
     syncDataCatalog,
     renderOrders: renderOrdersTable,

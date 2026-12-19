@@ -2080,7 +2080,14 @@ Reports are calculated from your existing Supabase tables.
     </table>
   </div>
 
-  <h4 style="margin:0 0 10px;font-size:14px;">Student Wallets, Deposits &amp; Reconciliation</h4>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 10px;">
+    <h4 style="margin:0;font-size:14px;">Student Wallets, Deposits &amp; Reconciliation</h4>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span id="storeWalletPauseBadge" class="payment-badge pending">Wallet: Paused</span>
+      <input id="storeCfgWalletPauseMsg" type="text" maxlength="300" placeholder="Optional wallet pause message (max 300 chars)" style="min-width:220px;padding:6px 8px;font-size:12px;">
+      <button type="button" id="storeWalletPauseToggleBtn" onclick="window.examStoreAdmin?.toggleWalletPause?.()">Resume Wallet</button>
+    </div>
+  </div>
   <p id="examStoreWalletStatusMsg" style="margin:0 0 10px;font-size:12px;font-weight:700;"></p>
   <div class="subscription-summary" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;">
     <div><span>Total Wallet Liability</span><strong id="walletStatLiability">₦0</strong><small id="walletStatActiveCount">0 active</small></div>
@@ -2140,21 +2147,71 @@ Reports are calculated from your existing Supabase tables.
     </table>
   </div>
 
-  <h4 style="margin:0 0 10px;font-size:14px;">Admin Activity Log (Price, Cost &amp; Status Changes)</h4>
-  <div class="payment-table-wrap">
-    <table class="payment-table">
-      <thead>
-        <tr>
-          <th>Timestamp</th>
-          <th>Action</th>
-          <th>Target Record</th>
-          <th>Changed By (Admin ID)</th>
-        </tr>
-      </thead>
-      <tbody id="storeAuditBody">
-        <tr><td colspan="4" class="empty-payments">No audit logs loaded.</td></tr>
-      </tbody>
-    </table>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0;">
+    <div>
+      <h4 style="margin:0;font-size:14px;">Store &amp; Wallet Activity Logs</h4>
+      <p style="margin:2px 0 0;font-size:12px;color:#637169;">Inspect orders, fulfilment, payments, wallet ledger, admin changes, and technical logs.</p>
+    </div>
+    <button type="button" id="openStoreLogsModalBtn" onclick="window.examStoreAdmin?.openLogsModal?.()">View All Store Logs</button>
+  </div>
+</div>
+
+<div id="storeLogsModal" class="utme-modal-backdrop" aria-hidden="true">
+  <div class="utme-modal" style="max-width:1080px;width:96%;" role="dialog" aria-modal="true" aria-labelledby="storeLogsModalTitle">
+    <div class="utme-modal-header">
+      <h3 id="storeLogsModalTitle" style="margin:0;">Store Activity Logs</h3>
+      <button type="button" class="utme-modal-close" aria-label="Close" onclick="window.examStoreAdmin?.closeLogsModal?.()">×</button>
+    </div>
+    <div class="utme-modal-body" style="max-height:76vh;overflow-y:auto;">
+      <div id="storeLogsTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;" role="tablist">
+        <button type="button" class="payment-action" data-store-log-tab="all_activity">All Activity</button>
+        <button type="button" class="payment-action" data-store-log-tab="orders_fulfilment">Orders &amp; Fulfilment</button>
+        <button type="button" class="payment-action" data-store-log-tab="payments_wallet">Payments &amp; Wallet</button>
+        <button type="button" class="payment-action" data-store-log-tab="admin_activity">Admin Activity</button>
+        <button type="button" class="payment-action" data-store-log-tab="technical_logs">Technical Logs</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">
+        <input id="storeLogsSearch" type="search" placeholder="Search ref, ID, action, or note..." style="flex:2;min-width:180px;">
+        <input id="storeLogsDateFrom" type="date" title="From date">
+        <input id="storeLogsDateTo" type="date" title="To date">
+        <select id="storeLogsStatus" style="min-width:130px;">
+          <option value="">All statuses</option>
+        </select>
+        <select id="storeLogsCategory" style="min-width:130px;display:none;">
+          <option value="">All categories</option>
+          <option value="airtime">Airtime</option>
+          <option value="data_bundle">Data Bundle</option>
+          <option value="jamb_epin">JAMB ePIN</option>
+          <option value="waec_pin">WAEC PIN</option>
+          <option value="nabteb_pin">NABTEB PIN</option>
+          <option value="premium">Premium</option>
+        </select>
+        <input id="storeLogsActionFilter" type="text" placeholder="Action filter (e.g. wallet_frozen)" style="min-width:160px;display:none;">
+        <button type="button" onclick="window.examStoreAdmin?.applyLogsFilters?.()">Filter</button>
+        <button type="button" class="utme-btn utme-btn-secondary" onclick="window.examStoreAdmin?.resetLogsFilters?.()">Reset</button>
+        <button type="button" class="utme-btn utme-btn-secondary" onclick="window.examStoreAdmin?.refreshLogs?.()">↻ Refresh</button>
+      </div>
+
+      <p id="storeLogsStatusMsg" style="margin:0 0 8px;font-size:12px;font-weight:700;"></p>
+
+      <div class="payment-table-wrap">
+        <table class="payment-table">
+          <thead id="storeLogsThead"></thead>
+          <tbody id="storeLogsBody">
+            <tr><td colspan="6" class="empty-payments">Select a tab to load logs.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="utme-modal-footer" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span id="storeLogsPageInfo" style="font-size:12px;color:#637169;"></span>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="storeLogsPrevBtn" class="utme-btn utme-btn-secondary" onclick="window.examStoreAdmin?.prevLogsPage?.()" disabled>← Previous</button>
+        <button type="button" id="storeLogsNextBtn" class="utme-btn utme-btn-primary" onclick="window.examStoreAdmin?.nextLogsPage?.()" disabled>Next →</button>
+        <button type="button" class="utme-btn utme-btn-secondary" onclick="window.examStoreAdmin?.closeLogsModal?.()">Close</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -10132,7 +10189,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261219-wallet1"></script>
+<script src="admin-store.js?v=20261220-wallet2"></script>
 
 </body>
 </html>

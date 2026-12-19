@@ -437,7 +437,7 @@
       const [settingsRes, productsRes, ordersRes] = await Promise.all([
         client
           .from("exam_store_settings")
-          .select("id, store_paused, pause_message, announcement_enabled, announcement_text")
+          .select("id, store_paused, pause_message, wallet_paused, wallet_pause_message, announcement_enabled, announcement_text")
           .eq("id", 1)
           .maybeSingle(),
         client
@@ -1297,27 +1297,31 @@
       `;
     }
 
-    let walletCardHtml = "";
-    if (STORE_WALLET_ENABLED) {
-      const balKobo = Number(studentWallet?.balance_kobo || 0);
-      const isFrozen = studentWallet?.status === "frozen";
-      walletCardHtml = `
-        <div class="ep-wallet-card" id="epStoreWalletCard">
-          <div class="ep-wallet-card-main">
-            <div>
-              <span class="ep-wallet-label">ExamPilot Wallet Balance</span>
-              <strong class="ep-wallet-balance">${escapeHtml(formatKoboToNaira(balKobo))}</strong>
-              ${isFrozen ? `<span class="ep-wallet-frozen-tag">Wallet Frozen — Contact support</span>` : ""}
-              ${walletLoadError ? `<span class="ep-wallet-error-tag">${escapeHtml(walletLoadError)}</span>` : ""}
-            </div>
-            <div class="ep-wallet-card-actions">
-              <button type="button" class="ep-store-btn" id="openFundWalletBtn" ${isFrozen ? "disabled" : ""}>Fund Wallet</button>
-              <button type="button" class="ep-store-btn secondary" id="openWalletDepositsBtn">Deposits</button>
-            </div>
+    const balKobo = STORE_WALLET_ENABLED ? Number(studentWallet?.balance_kobo || 0) : 0;
+    const isFrozen = STORE_WALLET_ENABLED && studentWallet?.status === "frozen";
+    const walletOpPaused = storeSettings?.wallet_paused !== false;
+    const walletUnavailable = !STORE_WALLET_ENABLED || walletOpPaused;
+    const walletPauseNote = STORE_WALLET_ENABLED && walletOpPaused && storeSettings?.wallet_pause_message
+      ? String(storeSettings.wallet_pause_message)
+      : "";
+    const walletCardHtml = `
+      <div class="ep-wallet-card" id="epStoreWalletCard">
+        <div class="ep-wallet-card-main">
+          <div>
+            <span class="ep-wallet-label">ExamPilot Wallet Balance</span>
+            <strong class="ep-wallet-balance">${escapeHtml(formatKoboToNaira(balKobo))}</strong>
+            ${walletUnavailable ? `<span class="ep-wallet-paused-tag">Temporarily unavailable</span>` : ""}
+            ${walletPauseNote ? `<span class="ep-wallet-pause-note">${escapeHtml(walletPauseNote)}</span>` : ""}
+            ${isFrozen ? `<span class="ep-wallet-frozen-tag">Wallet Frozen — Contact support</span>` : ""}
+            ${STORE_WALLET_ENABLED && walletLoadError ? `<span class="ep-wallet-error-tag">${escapeHtml(walletLoadError)}</span>` : ""}
+          </div>
+          <div class="ep-wallet-card-actions">
+            <button type="button" class="ep-store-btn" id="openFundWalletBtn" ${(walletUnavailable || isFrozen) ? "disabled" : ""}>Fund Wallet</button>
+            <button type="button" class="ep-store-btn secondary" id="openWalletDepositsBtn" ${!STORE_WALLET_ENABLED ? "disabled" : ""}>Deposits</button>
           </div>
         </div>
-      `;
-    }
+      </div>
+    `;
 
     root.innerHTML = `
       <div class="ep-services-wrap">
@@ -1517,8 +1521,18 @@
     return network === "9mobile" ? "9mobile" : "unknown";
   }
 
+  function isWalletOperational() {
+    return STORE_WALLET_ENABLED === true && storeSettings?.wallet_paused === false;
+  }
+
   async function openFundWalletModal() {
-    if (!STORE_WALLET_ENABLED) return;
+    if (!isWalletOperational()) {
+      setCheckoutStatus(
+        storeSettings?.wallet_pause_message || "ExamPilot Wallet is temporarily unavailable.",
+        "info"
+      );
+      return;
+    }
     const client = getClient();
     if (!client) {
       setCheckoutStatus("Unable to connect to ExamPilot right now.", "error");
@@ -2171,7 +2185,7 @@
 
         showFormError("");
         const selectedPaymentMethod =
-          STORE_WALLET_ENABLED && document.getElementById("storePayMethodWallet")?.checked
+          isWalletOperational() && document.getElementById("storePayMethodWallet")?.checked
             ? "wallet"
             : "paystack";
 
@@ -2230,11 +2244,17 @@
           payMethodWrap.hidden = false;
           const balKobo = Number(studentWallet?.balance_kobo || 0);
           const isFrozen = studentWallet?.status === "frozen";
+          const walletOpPaused = storeSettings?.wallet_paused !== false;
           if (walletBalEl) walletBalEl.textContent = formatKoboToNaira(balKobo);
-          if (walletRadio) walletRadio.disabled = isFrozen;
+          if (walletRadio) walletRadio.disabled = isFrozen || walletOpPaused;
           if (paystackRadio) paystackRadio.checked = true;
           if (walletNoteEl) {
-            if (isFrozen) {
+            if (walletOpPaused) {
+              walletNoteEl.hidden = false;
+              walletNoteEl.textContent =
+                storeSettings?.wallet_pause_message ||
+                "Wallet is temporarily unavailable. You can still pay with Paystack.";
+            } else if (isFrozen) {
               walletNoteEl.hidden = false;
               walletNoteEl.textContent = "Your wallet is frozen. You can still pay with Paystack.";
             } else {
@@ -2243,6 +2263,7 @@
           }
         } else {
           payMethodWrap.hidden = true;
+          if (walletRadio) walletRadio.disabled = true;
           if (paystackRadio) paystackRadio.checked = true;
         }
       }
