@@ -92,8 +92,14 @@ body.is-services-active .top-header {
 }
 
 /* Services Panel */
+#servicesStoreRoot {
+    min-width: 0;
+}
+
 .ep-services-wrap {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
     gap: 18px;
 }
 
@@ -113,6 +119,9 @@ body.is-services-active .top-header {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     min-height: 68px;
     padding: 18px 20px;
     border-radius: 22px;
@@ -231,6 +240,9 @@ body.is-services-active .top-header {
     display: flex;
     align-items: flex-start;
     gap: 10px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     padding: 13px 16px;
     border-radius: 16px;
     font-size: 13px;

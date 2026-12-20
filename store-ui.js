@@ -1518,10 +1518,22 @@
     `;
 
     if (hasAnnouncement) {
-      const marqueeVp = document.getElementById("epHeroMarqueeViewport");
-      const marqueeTxt = document.getElementById("epHeroMarqueeText");
-      if (marqueeVp && marqueeTxt && marqueeTxt.scrollWidth > marqueeVp.clientWidth + 2) {
-        marqueeVp.classList.add("is-scrolling");
+      const updateHeroMarqueeState = () => {
+        const marqueeVp = document.getElementById("epHeroMarqueeViewport");
+        const marqueeTxt = document.getElementById("epHeroMarqueeText");
+        if (!marqueeVp || !marqueeTxt) return;
+        marqueeVp.classList.remove("is-scrolling");
+        if (marqueeTxt.scrollWidth > marqueeVp.clientWidth + 2) {
+          marqueeVp.classList.add("is-scrolling");
+        }
+      };
+      updateHeroMarqueeState();
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(updateHeroMarqueeState);
+      }
+      if (!window.__epHeroMarqueeResizeBound) {
+        window.__epHeroMarqueeResizeBound = true;
+        window.addEventListener("resize", updateHeroMarqueeState);
       }
     }
 
