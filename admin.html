@@ -2048,12 +2048,12 @@ Reports are calculated from your existing Supabase tables.
     </table>
   </div>
 
-  <h4 style="margin:0 0 10px;font-size:14px;">Store Orders &amp; Fulfilment</h4>
+  <h4 style="margin:0 0 10px;font-size:14px;">Orders Needing Attention (Operational Recovery)</h4>
   <div class="subscription-toolbar" style="grid-template-columns:2fr 1fr auto;">
     <input id="storeOrderSearch" type="search" placeholder="Search by order reference (EPSTORE-...), product, or user ID..." oninput="window.examStoreAdmin?.onOrderSearchInput?.()">
     <select id="storeOrderFilter" onchange="window.examStoreAdmin?.renderOrders()">
-      <option value="">All statuses</option>
-      <option value="pending_attention">Needs Attention (Pending / Failed / Review)</option>
+      <option value="pending_attention" selected>Needs Attention (Recovery / Pending / Failed)</option>
+      <option value="">All Recent Orders</option>
       <option value="vending_failed">Vending Failed</option>
       <option value="manual_review">Manual Review</option>
       <option value="fulfilled">Fulfilled</option>
@@ -2115,34 +2115,6 @@ Reports are calculated from your existing Supabase tables.
       </thead>
       <tbody id="storeWalletsBody">
         <tr><td colspan="5" class="empty-payments">Open Exam Store to load wallets.</td></tr>
-      </tbody>
-    </table>
-  </div>
-
-  <div class="subscription-toolbar" style="grid-template-columns:2fr 1fr auto;margin-bottom:10px;">
-    <input id="storeDepositSearch" type="search" placeholder="Filter deposits by reference, payment ID, or user ID..." oninput="window.examStoreAdmin?.renderDeposits?.()">
-    <select id="storeDepositFilter" onchange="window.examStoreAdmin?.renderDeposits?.()">
-      <option value="">All deposit statuses</option>
-      <option value="credited">Credited</option>
-      <option value="manual_review">Manual Review</option>
-      <option value="failed">Failed</option>
-      <option value="reversed">Reversed</option>
-    </select>
-    <button type="button" onclick="window.examStoreAdmin?.load()">↻ Refresh Deposits</button>
-  </div>
-  <div class="payment-table-wrap" style="margin-bottom:18px;">
-    <table class="payment-table">
-      <thead>
-        <tr>
-          <th>Reference / Payment ID</th>
-          <th>Student User ID</th>
-          <th>Gross / Fee / Net</th>
-          <th>Status</th>
-          <th>Details</th>
-        </tr>
-      </thead>
-      <tbody id="storeDepositsBody">
-        <tr><td colspan="5" class="empty-payments">Open Exam Store to load deposits.</td></tr>
       </tbody>
     </table>
   </div>
@@ -10189,7 +10161,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261220-wallet2"></script>
+<script src="admin-store.js?v=20261220-wallet3"></script>
 
 </body>
 </html>

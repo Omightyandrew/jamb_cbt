@@ -88,6 +88,7 @@
     nextCursor: null,
     hasMore: false,
     loading: false,
+    requestSeq: 0,
     items: [],
   };
 
@@ -194,7 +195,6 @@
         adminSettingsRes,
         walletSummaryRes,
         walletsListRes,
-        walletDepositsRes,
       ] = await Promise.allSettled([
         invokeAdminAction({ action: "list_products" }),
         invokeAdminAction({
@@ -208,14 +208,13 @@
         client.from("exam_store_admin_settings").select("*").eq("id", 1).maybeSingle(),
         invokeAdminAction({ action: "wallet_summary" }),
         invokeAdminAction({ action: "list_wallets", limit: 100 }),
-        invokeAdminAction({ action: "list_wallet_deposits", limit: 100 }),
       ]);
 
       storeState.errors = { products: null, orders: null, summary: null, balance: null };
       storeState.searchOrders = null;
       storeState.walletSummary = walletSummaryRes.status === "fulfilled" ? walletSummaryRes.value?.summary || null : null;
       storeState.wallets = walletsListRes.status === "fulfilled" ? walletsListRes.value?.wallets || [] : [];
-      storeState.walletDeposits = walletDepositsRes.status === "fulfilled" ? walletDepositsRes.value?.deposits || [] : [];
+      storeState.walletDeposits = [];
 
       if (productsRes.status === "fulfilled") {
         storeState.products = productsRes.value.products || [];
@@ -619,10 +618,17 @@
         if (!hay.includes(search)) return false;
       }
       if (statusFilter === "pending_attention") {
-        return (
+        const needsRequery =
           o.payment_status !== "failed" &&
-          ["pending", "vending", "vending_pending", "vending_failed", "manual_review"].includes(o.fulfilment_status)
-        );
+          ["pending", "vending", "vending_pending", "vending_failed", "manual_review"].includes(o.fulfilment_status);
+        const needsWalletRefundRetry =
+          o.payment_method === "wallet" &&
+          String(o.wallet_refund_status || "").startsWith("manual_review_");
+        const needsEmailAction =
+          o.payment_status === "paid" &&
+          o.fulfilment_status === "fulfilled" &&
+          ["failed", "sending"].includes(o.email_delivery_status);
+        return needsRequery || needsWalletRefundRetry || needsEmailAction;
       }
       if (statusFilter && o.fulfilment_status !== statusFilter && o.payment_status !== statusFilter) {
         return false;
@@ -883,6 +889,7 @@
   }
 
   async function fetchStoreLogsPage(cursor = null) {
+    const seq = ++storeLogsState.requestSeq;
     storeLogsState.loading = true;
     setLogsStatusMessage("");
     renderStoreLogsTable();
@@ -909,18 +916,22 @@
       };
 
       const res = await invokeAdminAction(payload);
+      if (seq !== storeLogsState.requestSeq) return;
       storeLogsState.currentCursor = cursor;
       storeLogsState.items = Array.isArray(res.items) ? res.items : [];
       storeLogsState.hasMore = Boolean(res.pagination?.has_more);
       storeLogsState.nextCursor = res.pagination?.next_cursor || null;
     } catch (err) {
+      if (seq !== storeLogsState.requestSeq) return;
       storeLogsState.items = [];
       storeLogsState.hasMore = false;
       storeLogsState.nextCursor = null;
       setLogsStatusMessage(err?.message || "Failed to load Store logs.", true);
     } finally {
-      storeLogsState.loading = false;
-      renderStoreLogsTable();
+      if (seq === storeLogsState.requestSeq) {
+        storeLogsState.loading = false;
+        renderStoreLogsTable();
+      }
     }
   }
 
@@ -929,6 +940,9 @@
     if (!modal) return;
     if (!modal.dataset.boundTabs) {
       modal.dataset.boundTabs = "1";
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeLogsModal();
+      });
       modal.querySelectorAll("[data-store-log-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const nextTab = btn.getAttribute("data-store-log-tab") || "all_activity";
@@ -946,8 +960,7 @@
     storeLogsState.currentCursor = null;
     storeLogsState.nextCursor = null;
     syncStoreLogsFilterControls();
-    modal.classList.add("open");
-    modal.style.display = "flex";
+    modal.classList.add("active");
     modal.setAttribute("aria-hidden", "false");
     fetchStoreLogsPage(null);
   }
@@ -955,8 +968,7 @@
   function closeLogsModal() {
     const modal = document.getElementById("storeLogsModal");
     if (!modal) return;
-    modal.classList.remove("open");
-    modal.style.display = "none";
+    modal.classList.remove("active");
     modal.setAttribute("aria-hidden", "true");
   }
 
