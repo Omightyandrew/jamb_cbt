@@ -448,6 +448,7 @@
         renderServicesPanel({ unauthenticated: true });
         return;
       }
+      const authUserId = String(sessionData.session.user?.id || "").trim();
       studentAuthEmail = String(sessionData.session.user?.email || "").trim();
 
       // Critical path: fetch settings, products, and wallet balance in ONE parallel Promise.all
@@ -461,10 +462,11 @@
           .from("exam_store_products")
           .select("id, slug, name, description, category, selling_price_kobo, premium_plan_days, is_active, sort_order, data_network, data_size_label, data_validity_label")
           .order("sort_order", { ascending: true }),
-        STORE_WALLET_ENABLED
+        STORE_WALLET_ENABLED && authUserId
           ? client
               .from("exam_store_wallets")
               .select("user_id, balance_kobo, status, frozen_reason, outstanding_recovery_kobo")
+              .eq("user_id", authUserId)
               .maybeSingle()
           : Promise.resolve({ data: null, error: null }),
       ]);
@@ -514,30 +516,36 @@
       // Background loading: History, virtual account, and airtime/data pricing (non-blocking)
       (async () => {
         try {
-          const walletTasks = STORE_WALLET_ENABLED
+          const walletTasks = STORE_WALLET_ENABLED && authUserId
             ? [
                 client
                   .from("exam_store_wallet_virtual_accounts")
                   .select("id, account_number, bank_name, account_name, is_test, active, created_at")
+                  .eq("user_id", authUserId)
                   .maybeSingle(),
                 client
                   .from("exam_store_wallet_deposits")
                   .select("id, provider_reference, gross_amount_kobo, provider_fee_kobo, net_amount_kobo, status, review_reason, is_test, credited_at, created_at")
+                  .eq("user_id", authUserId)
                   .order("created_at", { ascending: false })
                   .limit(30),
                 client
                   .from("exam_store_wallet_paystack_intents")
                   .select("id, reference, intended_amount_kobo, currency, status, paystack_transaction_id, verified_amount_kobo, paystack_fees_kobo, credited_amount_kobo, review_reason, is_test, credited_at, created_at")
+                  .eq("user_id", authUserId)
                   .order("created_at", { ascending: false })
                   .limit(30),
               ]
             : [];
           const [ordersRes, ...walletBgRes] = await Promise.allSettled([
-            client
-              .from("exam_store_orders")
-              .select("id, order_reference, product_id, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_method, payment_status, wallet_refund_status, wallet_refunded_at, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
-              .order("created_at", { ascending: false })
-              .limit(20),
+            authUserId
+              ? client
+                  .from("exam_store_orders")
+                  .select("id, order_reference, product_id, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_method, payment_status, wallet_refund_status, wallet_refunded_at, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
+                  .eq("user_id", authUserId)
+                  .order("created_at", { ascending: false })
+                  .limit(20)
+              : Promise.resolve({ data: [], error: null }),
             ...walletTasks,
           ]);
           if (seq !== storeLoadSeq) return;
