@@ -1317,7 +1317,7 @@
           </div>
           <div class="ep-wallet-card-actions">
             <button type="button" class="ep-store-btn" id="openFundWalletBtn" ${(walletUnavailable || isFrozen) ? "disabled" : ""}>Fund Wallet</button>
-            <button type="button" class="ep-store-btn secondary" id="openWalletDepositsBtn" ${!STORE_WALLET_ENABLED ? "disabled" : ""}>Deposits</button>
+            <button type="button" class="ep-store-btn secondary" id="openWalletDepositsBtn" ${(walletUnavailable || isFrozen) ? "disabled" : ""}>Deposits</button>
           </div>
         </div>
       </div>
@@ -1356,10 +1356,7 @@
 
     document.getElementById("refreshStoreOrdersBtn")?.addEventListener("click", loadExamStoreData);
     document.getElementById("openFundWalletBtn")?.addEventListener("click", openFundWalletModal);
-    document.getElementById("openWalletDepositsBtn")?.addEventListener("click", () => {
-      activeHistoryFilter = "deposits";
-      setActiveServiceCategory("history");
-    });
+    document.getElementById("openWalletDepositsBtn")?.addEventListener("click", openFundWalletModal);
     document.getElementById("servicesBackBtn")?.addEventListener("click", () => setActiveServiceCategory(null));
     document.getElementById("historyBackBtn")?.addEventListener("click", () => setActiveServiceCategory(historyReturnCategory));
 
