@@ -161,6 +161,11 @@
   let walletLoadError = null;
   let studentAuthEmail = "";
   let storeLoaded = false;
+  let storeLoadInFlight = false;
+  let storeLoadSeq = 0;
+  let historyDataLoading = false;
+  let airtimePricingLoading = false;
+  let dataBundlePricingLoading = false;
   let checkoutInFlight = false;
   let walletPaystackInFlight = false;
   let checkoutStatusState = null;
@@ -346,7 +351,10 @@
 
     if (activeTab === "services") {
       if (!storeLoaded) {
-        loadExamStoreData();
+        if (!storeLoadInFlight) {
+          renderServicesPanel({ loading: true });
+          loadExamStoreData();
+        }
       } else {
         renderServicesPanel({});
       }
@@ -423,20 +431,27 @@
     const isOffline = Boolean(localStorage.getItem("examPilotOfflineSession")) && !navigator.onLine;
 
     if (!client || isOffline) {
+      storeLoadInFlight = false;
       renderServicesPanel({ offline: true });
       return;
     }
 
+    const seq = ++storeLoadSeq;
+    storeLoadInFlight = true;
+
     try {
       const { data: sessionData } = await client.auth.getSession();
+      if (seq !== storeLoadSeq) return;
       if (!sessionData?.session) {
         studentAuthEmail = "";
+        storeLoadInFlight = false;
         renderServicesPanel({ unauthenticated: true });
         return;
       }
       studentAuthEmail = String(sessionData.session.user?.email || "").trim();
 
-      const [settingsRes, productsRes, ordersRes] = await Promise.all([
+      // Critical path: fetch settings, products, and wallet balance in ONE parallel Promise.all
+      const [settingsRes, productsRes, walletRes] = await Promise.all([
         client
           .from("exam_store_settings")
           .select("id, store_paused, pause_message, wallet_paused, wallet_pause_message, announcement_enabled, announcement_text")
@@ -446,12 +461,16 @@
           .from("exam_store_products")
           .select("id, slug, name, description, category, selling_price_kobo, premium_plan_days, is_active, sort_order, data_network, data_size_label, data_validity_label")
           .order("sort_order", { ascending: true }),
-        client
-          .from("exam_store_orders")
-          .select("id, order_reference, product_id, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_method, payment_status, wallet_refund_status, wallet_refunded_at, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
-          .order("created_at", { ascending: false })
-          .limit(20),
+        STORE_WALLET_ENABLED
+          ? client
+              .from("exam_store_wallets")
+              .select("user_id, balance_kobo, status, frozen_reason, outstanding_recovery_kobo")
+              .maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
       ]);
+      if (seq !== storeLoadSeq) return;
+      if (settingsRes.error) throw settingsRes.error;
+      if (productsRes.error) throw productsRes.error;
 
       storeSettings = settingsRes.data || null;
       activeProductsBySlug = new Map();
@@ -475,111 +494,141 @@
         }
       }
 
-      const pricingTasks = [];
-      if (hasActiveAirtime) {
-        pricingTasks.push(
-          (async () => {
-            try {
-              const { data: pricingData, error: pricingErr } = await client.functions.invoke("store-create-order", {
-                body: { action: "get_airtime_pricing" },
-              });
-              if (pricingErr || !pricingData?.success || !Array.isArray(pricingData.pricing)) {
-                airtimePricingLoadFailed = true;
-              } else {
-                for (const item of pricingData.pricing) {
-                  if (item && item.slug) {
-                    airtimePricingBySlug.set(item.slug, item);
-                  }
-                }
-              }
-            } catch (_) {
-              airtimePricingLoadFailed = true;
-            }
-          })()
-        );
-      }
-
-      if (hasActiveDataBundles) {
-        pricingTasks.push(
-          (async () => {
-            try {
-              const { data: dpData, error: dpErr } = await client.functions.invoke("store-create-order", {
-                body: { action: "get_data_bundle_pricing" },
-              });
-              if (dpErr || !dpData?.success || !Array.isArray(dpData.plans)) {
-                dataBundlePricingLoadFailed = true;
-              } else {
-                for (const plan of dpData.plans) {
-                  if (plan && plan.data_network) {
-                    const list = dataBundlesByNetwork.get(plan.data_network) || [];
-                    list.push(plan);
-                    dataBundlesByNetwork.set(plan.data_network, list);
-                  }
-                }
-              }
-            } catch (_) {
-              dataBundlePricingLoadFailed = true;
-            }
-          })()
-        );
-      }
-
-      if (pricingTasks.length > 0) {
-        await Promise.all(pricingTasks);
-      }
-
-      studentOrders = Array.isArray(ordersRes.data) ? ordersRes.data : [];
-
-      // Wallet reads are isolated so a wallet error never breaks Store products or Paystack checkout.
       studentWallet = null;
-      studentVirtualAccount = null;
-      studentWalletDeposits = [];
-      studentPaystackWalletIntents = [];
       walletLoadError = null;
       if (STORE_WALLET_ENABLED) {
-        try {
-          const [wRes, vaRes, depRes, psIntRes] = await Promise.allSettled([
-            client
-              .from("exam_store_wallets")
-              .select("user_id, balance_kobo, status, frozen_reason, outstanding_recovery_kobo")
-              .maybeSingle(),
-            client
-              .from("exam_store_wallet_virtual_accounts")
-              .select("id, account_number, bank_name, account_name, is_test, active, created_at")
-              .maybeSingle(),
-            client
-              .from("exam_store_wallet_deposits")
-              .select("id, provider_reference, gross_amount_kobo, provider_fee_kobo, net_amount_kobo, status, review_reason, is_test, credited_at, created_at")
-              .order("created_at", { ascending: false })
-              .limit(30),
-            client
-              .from("exam_store_wallet_paystack_intents")
-              .select("id, reference, intended_amount_kobo, currency, status, paystack_transaction_id, verified_amount_kobo, paystack_fees_kobo, credited_amount_kobo, review_reason, is_test, credited_at, created_at")
-              .order("created_at", { ascending: false })
-              .limit(30),
-          ]);
-          if (wRes.status === "fulfilled" && !wRes.value.error) {
-            studentWallet = wRes.value.data || null;
-          } else if (wRes.status === "fulfilled" && wRes.value.error) {
-            walletLoadError = wRes.value.error.message || "Unable to load wallet.";
-          }
-          if (vaRes.status === "fulfilled" && !vaRes.value.error) {
-            studentVirtualAccount = vaRes.value.data || null;
-          }
-          if (depRes.status === "fulfilled" && !depRes.value.error && Array.isArray(depRes.value.data)) {
-            studentWalletDeposits = depRes.value.data;
-          }
-          if (psIntRes.status === "fulfilled" && !psIntRes.value.error && Array.isArray(psIntRes.value.data)) {
-            studentPaystackWalletIntents = psIntRes.value.data;
-          }
-        } catch (wErr) {
-          walletLoadError = wErr?.message || "Unable to load wallet.";
+        if (!walletRes.error) {
+          studentWallet = walletRes.data || null;
+        } else {
+          walletLoadError = walletRes.error.message || "Unable to load wallet.";
         }
       }
 
+      historyDataLoading = true;
+      airtimePricingLoading = hasActiveAirtime;
+      dataBundlePricingLoading = hasActiveDataBundles;
       storeLoaded = true;
+      storeLoadInFlight = false;
       renderServicesPanel({});
+
+      // Background loading: History, virtual account, and airtime/data pricing (non-blocking)
+      (async () => {
+        try {
+          const walletTasks = STORE_WALLET_ENABLED
+            ? [
+                client
+                  .from("exam_store_wallet_virtual_accounts")
+                  .select("id, account_number, bank_name, account_name, is_test, active, created_at")
+                  .maybeSingle(),
+                client
+                  .from("exam_store_wallet_deposits")
+                  .select("id, provider_reference, gross_amount_kobo, provider_fee_kobo, net_amount_kobo, status, review_reason, is_test, credited_at, created_at")
+                  .order("created_at", { ascending: false })
+                  .limit(30),
+                client
+                  .from("exam_store_wallet_paystack_intents")
+                  .select("id, reference, intended_amount_kobo, currency, status, paystack_transaction_id, verified_amount_kobo, paystack_fees_kobo, credited_amount_kobo, review_reason, is_test, credited_at, created_at")
+                  .order("created_at", { ascending: false })
+                  .limit(30),
+              ]
+            : [];
+          const [ordersRes, ...walletBgRes] = await Promise.allSettled([
+            client
+              .from("exam_store_orders")
+              .select("id, order_reference, product_id, product_name_snapshot, face_value_kobo, markup_kobo, product_amount_kobo, total_amount_charged_kobo, recipient_phone, delivery_email, payment_method, payment_status, wallet_refund_status, wallet_refunded_at, fulfilment_status, pin_delivery_status, premium_grant_status, created_at, fulfilled_at")
+              .order("created_at", { ascending: false })
+              .limit(20),
+            ...walletTasks,
+          ]);
+          if (seq !== storeLoadSeq) return;
+          if (ordersRes.status === "fulfilled" && !ordersRes.value.error) {
+            studentOrders = Array.isArray(ordersRes.value.data) ? ordersRes.value.data : [];
+          }
+          if (STORE_WALLET_ENABLED) {
+            const [vaRes, depRes, psIntRes] = walletBgRes;
+            if (vaRes?.status === "fulfilled" && !vaRes.value.error) {
+              studentVirtualAccount = vaRes.value.data || null;
+            }
+            if (depRes?.status === "fulfilled" && !depRes.value.error && Array.isArray(depRes.value.data)) {
+              studentWalletDeposits = depRes.value.data;
+            }
+            if (psIntRes?.status === "fulfilled" && !psIntRes.value.error && Array.isArray(psIntRes.value.data)) {
+              studentPaystackWalletIntents = psIntRes.value.data;
+            }
+          }
+        } catch (_) {
+          // Isolated background failure must not break home screen
+        } finally {
+          if (seq === storeLoadSeq) {
+            historyDataLoading = false;
+            if (activeServiceCategory === "history") {
+              renderServicesPanel({});
+            }
+          }
+        }
+      })();
+
+      if (hasActiveAirtime) {
+        (async () => {
+          try {
+            const { data: pricingData, error: pricingErr } = await client.functions.invoke("store-create-order", {
+              body: { action: "get_airtime_pricing" },
+            });
+            if (seq !== storeLoadSeq) return;
+            if (pricingErr || !pricingData?.success || !Array.isArray(pricingData.pricing)) {
+              airtimePricingLoadFailed = true;
+            } else {
+              for (const item of pricingData.pricing) {
+                if (item && item.slug) {
+                  airtimePricingBySlug.set(item.slug, item);
+                }
+              }
+            }
+          } catch (_) {
+            if (seq === storeLoadSeq) airtimePricingLoadFailed = true;
+          } finally {
+            if (seq === storeLoadSeq) {
+              airtimePricingLoading = false;
+              if (activeServiceCategory === "airtime") {
+                renderServicesPanel({});
+              }
+            }
+          }
+        })();
+      }
+
+      if (hasActiveDataBundles) {
+        (async () => {
+          try {
+            const { data: dpData, error: dpErr } = await client.functions.invoke("store-create-order", {
+              body: { action: "get_data_bundle_pricing" },
+            });
+            if (seq !== storeLoadSeq) return;
+            if (dpErr || !dpData?.success || !Array.isArray(dpData.plans)) {
+              dataBundlePricingLoadFailed = true;
+            } else {
+              for (const plan of dpData.plans) {
+                if (plan && plan.data_network) {
+                  const list = dataBundlesByNetwork.get(plan.data_network) || [];
+                  list.push(plan);
+                  dataBundlesByNetwork.set(plan.data_network, list);
+                }
+              }
+            }
+          } catch (_) {
+            if (seq === storeLoadSeq) dataBundlePricingLoadFailed = true;
+          } finally {
+            if (seq === storeLoadSeq) {
+              dataBundlePricingLoading = false;
+              if (activeServiceCategory === "data") {
+                renderServicesPanel({});
+              }
+            }
+          }
+        })();
+      }
     } catch (err) {
+      storeLoadInFlight = false;
       console.warn("Exam Store load error:", err);
       renderServicesPanel({ loadError: true });
     }
@@ -756,13 +805,15 @@
     return `
       <div class="ep-services-home-head">
         <span class="ep-services-home-title">Services</span>
-        <button type="button" class="ep-history-link" data-open-history="true">History</button>
       </div>
       <div class="ep-opay-card">
         <div class="ep-service-categories" role="list" aria-label="Service categories">
           ${SERVICE_CATEGORIES.map((cat) => {
             const catItems = getCategoryProducts(cat.id, products || []);
-            const hasAvailable = catItems.some((p) => p.available);
+            const isPricingLoading =
+              (cat.id === "airtime" && airtimePricingLoading) ||
+              (cat.id === "data" && dataBundlePricingLoading);
+            const hasAvailable = isPricingLoading || catItems.some((p) => p.available);
             return `
               <button
                 type="button"
@@ -787,6 +838,9 @@
     };
 
     const items = getCategoryProducts(category, products);
+    const isSubpageLoading =
+      (category === "airtime" && airtimePricingLoading) ||
+      (category === "data" && dataBundlePricingLoading);
 
     return `
       <section class="ep-service-subpage" aria-label="${escapeHtml(catMeta.label)}">
@@ -798,9 +852,11 @@
           <button type="button" class="ep-history-link" data-open-history="true">History</button>
         </div>
         <div class="ep-opay-card">
-          <div class="ep-service-tiles-grid">
-            ${items.map((p) => renderServiceTile(p, isPaused)).join("")}
-          </div>
+          ${
+            isSubpageLoading
+              ? `<p class="ep-order-empty">Loading ${escapeHtml(catMeta.label)}...</p>`
+              : `<div class="ep-service-tiles-grid">${items.map((p) => renderServiceTile(p, isPaused)).join("")}</div>`
+          }
         </div>
       </section>
     `;
@@ -1069,7 +1125,13 @@
         : studentOrders.filter((o) => getOrderFilterCategory(o) === activeHistoryFilter);
 
     let listBodyHtml = "";
-    if (STORE_WALLET_ENABLED && activeHistoryFilter === "deposits") {
+    if (historyDataLoading) {
+      listBodyHtml = `
+        <div class="ep-opay-card">
+          <p class="ep-order-empty">Loading history...</p>
+        </div>
+      `;
+    } else if (STORE_WALLET_ENABLED && activeHistoryFilter === "deposits") {
       listBodyHtml = renderWalletDepositsBody();
     } else if (!studentOrders.length) {
       listBodyHtml = `
@@ -1291,6 +1353,40 @@
     const root = document.getElementById("servicesStoreRoot");
     if (!root) return;
 
+    if (state.loading) {
+      root.innerHTML = `
+        <div class="ep-services-wrap">
+          <div class="ep-services-hero">
+            <div>
+              <h2>Exam Services Store</h2>
+            </div>
+            <span class="ep-services-pill">🔒 Secure ePIN Delivery</span>
+          </div>
+          <div class="ep-wallet-card ep-skeleton-card" aria-hidden="true">
+            <div class="ep-wallet-card-main">
+              <div>
+                <div class="ep-skeleton-line ep-skeleton-sm"></div>
+                <div class="ep-skeleton-line ep-skeleton-lg"></div>
+              </div>
+              <div class="ep-wallet-card-actions">
+                <div class="ep-skeleton-btn"></div>
+                <div class="ep-skeleton-btn"></div>
+              </div>
+            </div>
+          </div>
+          <div class="ep-opay-card" aria-hidden="true">
+            <div class="ep-service-categories">
+              <div class="ep-skeleton-tile"></div>
+              <div class="ep-skeleton-tile"></div>
+              <div class="ep-skeleton-tile"></div>
+              <div class="ep-skeleton-tile"></div>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     if (state.offline) {
       root.innerHTML = `
         <div class="ep-store-banner is-info">
@@ -1369,20 +1465,22 @@
             ${isFrozen ? `<span class="ep-wallet-frozen-tag">Wallet Frozen — Contact support</span>` : ""}
             ${STORE_WALLET_ENABLED && walletLoadError ? `<span class="ep-wallet-error-tag">${escapeHtml(walletLoadError)}</span>` : ""}
           </div>
-          <div class="ep-wallet-card-actions">
-            <button type="button" class="ep-store-btn" id="openFundWalletBtn" ${(walletUnavailable || isFrozen) ? "disabled" : ""}>Fund Wallet</button>
-            <button type="button" class="ep-store-btn secondary" id="openWalletDepositsBtn" ${(walletUnavailable || isFrozen) ? "disabled" : ""}>Deposits</button>
+          <div class="ep-wallet-card-right">
+            <div class="ep-wallet-card-actions">
+              <button type="button" class="ep-store-btn" id="openFundWalletBtn" ${(walletUnavailable || isFrozen) ? "disabled" : ""}>Fund Wallet</button>
+              <button type="button" class="ep-store-btn secondary" id="openWalletDepositsBtn" ${(walletUnavailable || isFrozen) ? "disabled" : ""}>Deposits</button>
+            </div>
+            <button type="button" class="ep-history-link ep-wallet-history-link" data-open-history="true">History</button>
           </div>
         </div>
       </div>
     `;
 
     root.innerHTML = `
-      <div class="ep-services-wrap">
+      <div class="ep-services-wrap${activeServiceCategory === "history" ? " is-history-view" : ""}">
         <div class="ep-services-hero">
           <div>
             <h2>Exam Services Store</h2>
-            <p>Official JAMB ePINs, WAEC Result Checker PINs, and ExamPilot Premium bundles.</p>
           </div>
           <span class="ep-services-pill">🔒 Secure ePIN Delivery</span>
         </div>

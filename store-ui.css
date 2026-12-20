@@ -97,6 +97,16 @@ body.is-services-active .top-header {
     gap: 18px;
 }
 
+.ep-services-wrap.is-history-view {
+    gap: 0;
+}
+
+.ep-services-wrap.is-history-view > .ep-services-hero,
+.ep-services-wrap.is-history-view > #epStoreWalletCard,
+.ep-services-wrap.is-history-view > .ep-store-banner {
+    display: none;
+}
+
 .ep-services-hero {
     display: flex;
     flex-wrap: wrap;
@@ -111,7 +121,7 @@ body.is-services-active .top-header {
 }
 
 .ep-services-hero h2 {
-    margin: 0 0 4px;
+    margin: 0;
     font-size: 20px;
     font-weight: 800;
     letter-spacing: -0.02em;
@@ -864,6 +874,19 @@ body.is-services-active .top-header {
     font-size: 12px;
 }
 
+.ep-wallet-card-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.ep-wallet-history-link {
+    min-height: 28px;
+    padding: 2px 6px;
+    font-size: 13px;
+}
+
 .ep-wallet-card-actions {
     display: flex;
     gap: 8px;
@@ -996,10 +1019,56 @@ body.is-services-active .top-header {
     margin-top: 4px;
 }
 
+@keyframes epPulse {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.45;
+    }
+}
+
+.ep-skeleton-line,
+.ep-skeleton-btn,
+.ep-skeleton-tile {
+    background: #e2e8e5;
+    border-radius: 10px;
+    animation: epPulse 1.4s ease-in-out infinite;
+}
+
+.ep-skeleton-sm {
+    width: 120px;
+    height: 12px;
+    margin-bottom: 8px;
+}
+
+.ep-skeleton-lg {
+    width: 150px;
+    height: 26px;
+}
+
+.ep-skeleton-btn {
+    width: 104px;
+    height: 36px;
+}
+
+.ep-skeleton-tile {
+    height: 92px;
+    border-radius: 16px;
+}
+
 @media (max-width: 600px) {
     .ep-wallet-card-main {
         flex-direction: column;
         align-items: stretch;
+    }
+
+    .ep-wallet-card-right {
+        align-items: stretch;
+    }
+
+    .ep-wallet-history-link {
+        align-self: flex-end;
     }
 
     .ep-wallet-card-actions {

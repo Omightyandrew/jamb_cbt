@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex, follow">
 <title>ExamPilot — Student Dashboard</title>
 <link rel="stylesheet" href="brand.css">
-<link rel="stylesheet" href="store-ui.css?v=20261220-wallet5">
+<link rel="stylesheet" href="store-ui.css?v=20261220-wallet6">
 <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
 <link rel="apple-touch-icon" href="assets/logo/apple-touch-icon.png">
 <meta name="theme-color" content="#14213D">
@@ -2121,7 +2121,34 @@ Weekly nationwide competition, server-graded scores &amp; leaderboard rankings.
 </div>
 <div class="ep-pager-panel is-inactive" id="servicesPanel" role="tabpanel" aria-labelledby="tabServices" aria-hidden="true">
   <div id="servicesStoreRoot">
-    <p class="ep-order-empty">Loading Exam Services Store...</p>
+    <div class="ep-services-wrap">
+      <div class="ep-services-hero">
+        <div>
+          <h2>Exam Services Store</h2>
+        </div>
+        <span class="ep-services-pill">?? Secure ePIN Delivery</span>
+      </div>
+      <div class="ep-wallet-card ep-skeleton-card" aria-hidden="true">
+        <div class="ep-wallet-card-main">
+          <div>
+            <div class="ep-skeleton-line ep-skeleton-sm"></div>
+            <div class="ep-skeleton-line ep-skeleton-lg"></div>
+          </div>
+          <div class="ep-wallet-card-actions">
+            <div class="ep-skeleton-btn"></div>
+            <div class="ep-skeleton-btn"></div>
+          </div>
+        </div>
+      </div>
+      <div class="ep-opay-card" aria-hidden="true">
+        <div class="ep-service-categories">
+          <div class="ep-skeleton-tile"></div>
+          <div class="ep-skeleton-tile"></div>
+          <div class="ep-skeleton-tile"></div>
+          <div class="ep-skeleton-tile"></div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 </div>
@@ -3519,7 +3546,7 @@ maybeOpenUpgradeFromFeatureParameter();
     <script src="push-config.js" defer></script>
     <script src="push-notifications.js" defer></script>
     <script src="ai-tutor.js" defer></script>
-    <script src="store-ui.js?v=20261220-wallet5" defer></script>
+    <script src="store-ui.js?v=20261220-wallet6" defer></script>
     <script src="pwa-register.js"></script>
     <script src="trustpilot-prompt.js" defer></script>
 </body>
