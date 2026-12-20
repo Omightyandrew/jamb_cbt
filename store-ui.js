@@ -3,8 +3,8 @@
 
   // Store checkout remains disabled until sandbox verification and cutover approval.
   const STORE_CHECKOUT_ENABLED = true;
-  // Wallet UI remains disabled until sandbox UI testing is explicitly approved.
-  const STORE_WALLET_ENABLED = false;
+  // Wallet UI enabled for controlled sandbox testing (operational pause still governed by wallet_paused).
+  const STORE_WALLET_ENABLED = true;
 
   // Canonical product catalog slots (names/descriptions only; prices & availability come strictly from DB)
   const STORE_CATALOG_SLOTS = [
