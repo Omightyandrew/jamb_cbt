@@ -113,11 +113,91 @@ body.is-services-active .top-header {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    min-height: 68px;
     padding: 18px 20px;
     border-radius: 22px;
     background: linear-gradient(135deg, #004f31 0%, #008751 100%);
     color: #ffffff;
     box-shadow: 0 12px 28px rgba(0, 79, 49, 0.16);
+}
+
+.ep-services-hero.is-announcement-mode {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 10px;
+}
+
+.ep-hero-ann-icon {
+    flex-shrink: 0;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.ep-hero-marquee-viewport {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.ep-hero-marquee-track {
+    display: inline-flex;
+    align-items: center;
+    width: max-content;
+    max-width: 100%;
+}
+
+.ep-hero-marquee-text {
+    display: inline-block;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.4;
+}
+
+.ep-hero-marquee-dup {
+    display: none;
+}
+
+.ep-hero-marquee-viewport.is-scrolling .ep-hero-marquee-track {
+    max-width: none;
+    animation: epHeroMarquee 16s linear infinite;
+}
+
+.ep-hero-marquee-viewport.is-scrolling .ep-hero-marquee-text {
+    padding-right: 48px;
+}
+
+.ep-hero-marquee-viewport.is-scrolling .ep-hero-marquee-dup {
+    display: inline-block;
+}
+
+.ep-services-hero.is-announcement-mode:hover .ep-hero-marquee-track,
+.ep-services-hero.is-announcement-mode:active .ep-hero-marquee-track {
+    animation-play-state: paused;
+}
+
+@keyframes epHeroMarquee {
+    0% {
+        transform: translateX(0);
+    }
+    100% {
+        transform: translateX(-50%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ep-hero-marquee-viewport.is-scrolling .ep-hero-marquee-track {
+        animation: none;
+        width: 100%;
+    }
+    .ep-hero-marquee-viewport.is-scrolling .ep-hero-marquee-dup {
+        display: none;
+    }
+    .ep-hero-marquee-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding-right: 0;
+    }
 }
 
 .ep-services-hero h2 {
@@ -616,6 +696,7 @@ body.is-services-active .top-header {
         gap: 5px;
     }
     .ep-services-hero {
+        min-height: 58px;
         padding: 15px 16px;
         border-radius: 18px;
     }

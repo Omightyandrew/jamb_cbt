@@ -1421,15 +1421,10 @@
     const isPaused = storeSettings?.store_paused === true;
     const products = mergeCatalogSlots();
 
+    const annText = String(storeSettings?.announcement_text || "").trim();
+    const hasAnnouncement = Boolean(storeSettings?.announcement_enabled && annText);
+
     let bannersHtml = "";
-    if (storeSettings?.announcement_enabled && storeSettings?.announcement_text) {
-      bannersHtml += `
-        <div class="ep-store-banner is-announcement">
-          <span>📢</span>
-          <div>${escapeHtml(storeSettings.announcement_text)}</div>
-        </div>
-      `;
-    }
     if (isPaused) {
       bannersHtml += `
         <div class="ep-store-banner is-paused">
@@ -1476,14 +1471,30 @@
       </div>
     `;
 
-    root.innerHTML = `
-      <div class="ep-services-wrap${activeServiceCategory === "history" ? " is-history-view" : ""}">
+    const heroHtml = hasAnnouncement
+      ? `
+        <div class="ep-services-hero is-announcement-mode">
+          <span class="ep-hero-ann-icon" aria-hidden="true">📢</span>
+          <div class="ep-hero-marquee-viewport" id="epHeroMarqueeViewport">
+            <div class="ep-hero-marquee-track" id="epHeroMarqueeTrack">
+              <span class="ep-hero-marquee-text" id="epHeroMarqueeText">${escapeHtml(annText)}</span>
+              <span class="ep-hero-marquee-text ep-hero-marquee-dup" aria-hidden="true">${escapeHtml(annText)}</span>
+            </div>
+          </div>
+        </div>
+      `
+      : `
         <div class="ep-services-hero">
           <div>
             <h2>Exam Services Store</h2>
           </div>
           <span class="ep-services-pill">🔒 Secure ePIN Delivery</span>
         </div>
+      `;
+
+    root.innerHTML = `
+      <div class="ep-services-wrap${activeServiceCategory === "history" ? " is-history-view" : ""}">
+        ${heroHtml}
 
         ${walletCardHtml}
         ${bannersHtml}
@@ -1505,6 +1516,14 @@
         }
       </div>
     `;
+
+    if (hasAnnouncement) {
+      const marqueeVp = document.getElementById("epHeroMarqueeViewport");
+      const marqueeTxt = document.getElementById("epHeroMarqueeText");
+      if (marqueeVp && marqueeTxt && marqueeTxt.scrollWidth > marqueeVp.clientWidth + 2) {
+        marqueeVp.classList.add("is-scrolling");
+      }
+    }
 
     document.getElementById("refreshStoreOrdersBtn")?.addEventListener("click", loadExamStoreData);
     document.getElementById("openFundWalletBtn")?.addEventListener("click", openFundWalletModal);
