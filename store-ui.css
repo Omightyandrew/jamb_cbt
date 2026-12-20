@@ -947,6 +947,55 @@ body.is-services-active .top-header {
     margin-top: 2px;
 }
 
+.ep-fund-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.ep-fund-tab {
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid #d5e2da;
+    background: #f8faf9;
+    color: #31443a;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ep-fund-tab.is-active {
+    background: #0f7b53;
+    border-color: #0f7b53;
+    color: #ffffff;
+}
+
+.ep-fund-quick-amounts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.ep-fund-quick-chip {
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid #cde3d6;
+    background: #f6fbf8;
+    color: #0f7b53;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ep-wallet-verify-btn {
+    padding: 4px 10px;
+    font-size: 11px;
+    margin-top: 4px;
+}
+
 @media (max-width: 600px) {
     .ep-wallet-card-main {
         flex-direction: column;

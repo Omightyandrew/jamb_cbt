@@ -157,10 +157,12 @@
   let studentWallet = null;
   let studentVirtualAccount = null;
   let studentWalletDeposits = [];
+  let studentPaystackWalletIntents = [];
   let walletLoadError = null;
   let studentAuthEmail = "";
   let storeLoaded = false;
   let checkoutInFlight = false;
+  let walletPaystackInFlight = false;
   let checkoutStatusState = null;
   let storeToastTimer = null;
 
@@ -532,10 +534,11 @@
       studentWallet = null;
       studentVirtualAccount = null;
       studentWalletDeposits = [];
+      studentPaystackWalletIntents = [];
       walletLoadError = null;
       if (STORE_WALLET_ENABLED) {
         try {
-          const [wRes, vaRes, depRes] = await Promise.allSettled([
+          const [wRes, vaRes, depRes, psIntRes] = await Promise.allSettled([
             client
               .from("exam_store_wallets")
               .select("user_id, balance_kobo, status, frozen_reason, outstanding_recovery_kobo")
@@ -549,6 +552,11 @@
               .select("id, provider_reference, gross_amount_kobo, provider_fee_kobo, net_amount_kobo, status, review_reason, is_test, credited_at, created_at")
               .order("created_at", { ascending: false })
               .limit(30),
+            client
+              .from("exam_store_wallet_paystack_intents")
+              .select("id, reference, intended_amount_kobo, currency, status, paystack_transaction_id, verified_amount_kobo, paystack_fees_kobo, credited_amount_kobo, review_reason, is_test, credited_at, created_at")
+              .order("created_at", { ascending: false })
+              .limit(30),
           ]);
           if (wRes.status === "fulfilled" && !wRes.value.error) {
             studentWallet = wRes.value.data || null;
@@ -560,6 +568,9 @@
           }
           if (depRes.status === "fulfilled" && !depRes.value.error && Array.isArray(depRes.value.data)) {
             studentWalletDeposits = depRes.value.data;
+          }
+          if (psIntRes.status === "fulfilled" && !psIntRes.value.error && Array.isArray(psIntRes.value.data)) {
+            studentPaystackWalletIntents = psIntRes.value.data;
           }
         } catch (wErr) {
           walletLoadError = wErr?.message || "Unable to load wallet.";
@@ -959,18 +970,61 @@
   }
 
   function renderWalletDepositsBody() {
-    if (!studentWalletDeposits.length) {
+    const combined = [
+      ...studentWalletDeposits.map((d) => ({ kind: "bank_transfer", created_at: d.created_at, row: d })),
+      ...studentPaystackWalletIntents.map((pi) => ({ kind: "paystack", created_at: pi.created_at, row: pi })),
+    ].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+
+    if (!combined.length) {
       return `
         <div class="ep-opay-card">
-          <p class="ep-order-empty">No wallet deposits recorded yet. Tap Fund Wallet to view your bank transfer details.</p>
+          <p class="ep-order-empty">No wallet deposits recorded yet. Tap Fund Wallet to fund via Bank Transfer or Paystack.</p>
         </div>
       `;
     }
     return `
       <div class="ep-opay-card ep-history-card">
         <div class="ep-history-list">
-          ${studentWalletDeposits
-            .map((d) => {
+          ${combined
+            .map((entry) => {
+              if (entry.kind === "paystack") {
+                const pi = entry.row;
+                const st = String(pi.status || "").toLowerCase();
+                const statusMeta =
+                  st === "credited"
+                    ? { label: "Credited", cls: "is-success" }
+                    : st === "manual_review"
+                      ? { label: "Under Review", cls: "is-pending" }
+                      : st === "pending"
+                        ? { label: "Pending", cls: "is-pending" }
+                        : st === "abandoned"
+                          ? { label: "Abandoned", cls: "is-failed" }
+                          : { label: "Failed", cls: "is-failed" };
+                const primaryText =
+                  st === "credited" && pi.credited_amount_kobo !== null && pi.credited_amount_kobo !== undefined
+                    ? `+${formatKoboToNaira(pi.credited_amount_kobo)} Credited (Paystack)`
+                    : `Intended: ${formatKoboToNaira(pi.intended_amount_kobo)} (Paystack)`;
+                const hasVerified = pi.verified_amount_kobo !== null && pi.verified_amount_kobo !== undefined;
+                const verifiedLine = hasVerified
+                  ? `Verified: ${formatKoboToNaira(pi.verified_amount_kobo)} · Fee: ${formatKoboToNaira(pi.paystack_fees_kobo ?? 0)}`
+                  : "Awaiting Paystack verification";
+                return `
+                  <div class="ep-history-row ep-wallet-dep-row">
+                    <div class="ep-history-row-left">
+                      <strong>${escapeHtml(primaryText)}</strong>
+                      <span>${escapeHtml(verifiedLine)}</span>
+                      <span>${escapeHtml(formatOrderTime(pi.created_at))}${pi.reference ? ` · ${escapeHtml(pi.reference)}` : ""}</span>
+                    </div>
+                    <div class="ep-history-row-right">
+                      <span class="ep-history-status ${statusMeta.cls}">${escapeHtml(statusMeta.label)}</span>
+                      ${st === "pending" && pi.reference ? `<button type="button" class="ep-store-btn secondary ep-wallet-verify-btn" data-verify-paystack-wallet-ref="${escapeHtml(pi.reference)}">Verify</button>` : ""}
+                      ${st === "manual_review" && pi.review_reason ? `<small class="ep-wallet-review-note">${escapeHtml(pi.review_reason)}</small>` : ""}
+                    </div>
+                  </div>
+                `;
+              }
+
+              const d = entry.row;
               const st = String(d.status || "").toLowerCase();
               const statusMeta =
                 st === "credited"
@@ -1375,6 +1429,40 @@
       btn.addEventListener("click", () => openOrderDetailsModal(btn.getAttribute("data-order-details")));
     });
 
+    root.querySelectorAll("[data-verify-paystack-wallet-ref]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ref = btn.getAttribute("data-verify-paystack-wallet-ref");
+        if (!ref || btn.disabled) return;
+        const client = getClient();
+        if (!client) return;
+        btn.disabled = true;
+        btn.textContent = "Verifying...";
+        try {
+          const { data, error } = await client.functions.invoke("store-wallet-paystack-verify", {
+            body: { reference: ref },
+          });
+          if (error || !data?.success) {
+            const msg = await extractFunctionErrorMessage(error, data, "Verification did not complete.");
+            showStoreToast(msg);
+          } else if (data.credited) {
+            showStoreToast(`Wallet credited! Balance: ${formatKoboToNaira(data.balance_kobo)}.`);
+          } else if (data.status === "manual_review") {
+            showStoreToast(`Payment placed under review (${data.review_reason || "manual_review"}).`);
+          } else if (data.pending) {
+            showStoreToast("Payment verification is still pending.");
+          }
+          await loadExamStoreData();
+        } catch (err) {
+          showStoreToast(err?.message || "Could not verify deposit right now.");
+        } finally {
+          if (btn.isConnected) {
+            btn.disabled = false;
+            btn.textContent = "Verify";
+          }
+        }
+      });
+    });
+
     root.querySelectorAll("[data-service-category]").forEach((btn) => {
       btn.addEventListener("click", () => setActiveServiceCategory(btn.getAttribute("data-service-category")));
     });
@@ -1547,7 +1635,7 @@
           <div class="dashboard-modal-head">
             <div>
               <h2 id="storeFundWalletTitle">Fund ExamPilot Wallet</h2>
-              <p>Bank transfer to your dedicated ExamPilot account</p>
+              <p>Choose Bank Transfer or Paystack to fund your wallet</p>
             </div>
             <button type="button" id="storeFundWalletCloseBtn" aria-label="Close">×</button>
           </div>
@@ -1569,11 +1657,175 @@
       if (e.target === modal) hideModal();
     };
 
+    let activeFundTab = "bank_transfer";
+
     const renderFundBody = (statusMsg = "", isErr = false) => {
       if (!bodyEl) return;
       const msgHtml = statusMsg
         ? `<div class="ep-store-banner ${isErr ? "is-paused" : "is-info"}" style="margin-bottom:10px;"><span>${isErr ? "⚠️" : "ℹ️"}</span><div>${escapeHtml(statusMsg)}</div></div>`
         : "";
+      const tabsHtml = `
+        <div class="ep-fund-tabs" role="tablist" aria-label="Wallet funding method">
+          <button type="button" class="ep-fund-tab ${activeFundTab === "bank_transfer" ? "is-active" : ""}" data-fund-tab="bank_transfer" aria-selected="${activeFundTab === "bank_transfer" ? "true" : "false"}">Bank Transfer</button>
+          <button type="button" class="ep-fund-tab ${activeFundTab === "paystack" ? "is-active" : ""}" data-fund-tab="paystack" aria-selected="${activeFundTab === "paystack" ? "true" : "false"}">Pay with Paystack</button>
+        </div>
+      `;
+      const wireTabEvents = () => {
+        bodyEl.querySelectorAll("[data-fund-tab]").forEach((tabBtn) => {
+          tabBtn.addEventListener("click", () => {
+            if (walletPaystackInFlight) return;
+            const nextTab = tabBtn.getAttribute("data-fund-tab");
+            if (nextTab === "bank_transfer" || nextTab === "paystack") {
+              activeFundTab = nextTab;
+              renderFundBody();
+            }
+          });
+        });
+      };
+
+      if (activeFundTab === "paystack") {
+        const currentBalKobo = Number(studentWallet?.balance_kobo ?? 0);
+        const remainingCapKobo = Math.max(0, 5000000 - currentBalKobo);
+        bodyEl.innerHTML = `
+          ${tabsHtml}
+          ${msgHtml}
+          <div class="ep-checkout-field">
+            <label for="epPaystackFundAmountNaira">Amount to Fund (₦100 – ₦20,000)</label>
+            <input type="number" id="epPaystackFundAmountNaira" min="100" max="20000" step="1" inputmode="numeric" placeholder="Enter amount in Naira (e.g. 1000)" />
+            <div class="ep-fund-quick-amounts">
+              ${[500, 1000, 2000, 5000]
+                .map((amt) => `<button type="button" class="ep-fund-quick-chip" data-quick-fund-naira="${amt}">₦${amt.toLocaleString()}</button>`)
+                .join("")}
+            </div>
+          </div>
+          <div class="ep-wallet-rules-box">
+            <strong>Paystack Deposit Rules</strong>
+            <ul>
+              <li>Minimum deposit: ₦100 · Maximum single deposit: ₦20,000</li>
+              <li>Maximum wallet balance: ₦50,000 (Remaining capacity: ${escapeHtml(formatKoboToNaira(remainingCapKobo))})</li>
+              <li>Paystack transaction fees are borne by the student. Wallet credit is confirmed only after server verification.</li>
+            </ul>
+          </div>
+          <div class="ep-checkout-actions" style="margin-top:12px;">
+            <button type="button" class="ep-store-btn secondary" id="epCancelPaystackFundBtn">Cancel</button>
+            <button type="button" class="ep-store-btn" id="epPaystackFundSubmitBtn"${walletPaystackInFlight ? " disabled" : ""}>${walletPaystackInFlight ? "Processing..." : "Pay with Paystack"}</button>
+          </div>
+        `;
+        wireTabEvents();
+        document.getElementById("epCancelPaystackFundBtn")?.addEventListener("click", hideModal);
+        bodyEl.querySelectorAll("[data-quick-fund-naira]").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const input = document.getElementById("epPaystackFundAmountNaira");
+            if (input) input.value = chip.getAttribute("data-quick-fund-naira") || "";
+          });
+        });
+        document.getElementById("epPaystackFundSubmitBtn")?.addEventListener("click", async () => {
+          if (walletPaystackInFlight) return;
+          if (!isWalletOperational()) {
+            renderFundBody(storeSettings?.wallet_pause_message || "ExamPilot Wallet is temporarily unavailable.", true);
+            return;
+          }
+          const rawVal = String(document.getElementById("epPaystackFundAmountNaira")?.value || "").trim();
+          const amountNaira = Number(rawVal);
+          if (!/^\d+$/.test(rawVal) || !Number.isInteger(amountNaira) || amountNaira < 100 || amountNaira > 20000) {
+            renderFundBody("Please enter a whole Naira amount between ₦100 and ₦20,000.", true);
+            return;
+          }
+          if (studentWallet?.status === "frozen") {
+            renderFundBody("Your wallet is currently frozen. Please contact support.", true);
+            return;
+          }
+          if (currentBalKobo + amountNaira * 100 > 5000000) {
+            renderFundBody("This deposit would exceed the ₦50,000 maximum wallet balance.", true);
+            return;
+          }
+
+          const submitBtn = document.getElementById("epPaystackFundSubmitBtn");
+          walletPaystackInFlight = true;
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Initializing...";
+          }
+
+          try {
+            const { data: initData, error: initErr } = await client.functions.invoke("store-wallet-paystack-init", {
+              body: { amount_naira: amountNaira },
+            });
+            if (initErr || !initData?.success || !initData?.reference || !initData?.paystack_public_key) {
+              const errMsg = await extractFunctionErrorMessage(initErr, initData, "Could not initialize Paystack wallet funding.");
+              walletPaystackInFlight = false;
+              renderFundBody(errMsg, true);
+              return;
+            }
+
+            const PaystackCtor = await loadPaystackPopup();
+            const paystack = new PaystackCtor();
+            let verifyStarted = false;
+
+            paystack.newTransaction({
+              key: initData.paystack_public_key,
+              email: initData.email || studentAuthEmail,
+              amount: Number(initData.amount_kobo),
+              currency: initData.currency || "NGN",
+              reference: initData.reference,
+              metadata: initData.metadata || {
+                flow: "exam_store_wallet_topup",
+                intent_id: initData.intent_id,
+                reference: initData.reference,
+              },
+              onSuccess: async (transaction) => {
+                if (verifyStarted) return;
+                verifyStarted = true;
+                const verifiedRef = String(transaction?.reference || initData.reference || "").trim();
+                renderFundBody("Payment received. Verifying with ExamPilot before crediting...", false);
+                try {
+                  const { data: verifyData, error: verifyErr } = await client.functions.invoke("store-wallet-paystack-verify", {
+                    body: { reference: verifiedRef },
+                  });
+                  await loadExamStoreData();
+                  if (verifyErr || !verifyData?.success) {
+                    const errMsg = await extractFunctionErrorMessage(
+                      verifyErr,
+                      verifyData,
+                      "Verification is still pending. Check Wallet Deposits in History to verify."
+                    );
+                    renderFundBody(errMsg, true);
+                    return;
+                  }
+                  if (verifyData.credited) {
+                    const creditedStr = formatKoboToNaira(verifyData.credited_amount_kobo ?? initData.amount_kobo);
+                    const balStr = formatKoboToNaira(verifyData.balance_kobo ?? studentWallet?.balance_kobo ?? 0);
+                    renderFundBody(`Wallet credited with ${creditedStr}. New balance: ${balStr}.`, false);
+                  } else if (verifyData.status === "manual_review") {
+                    renderFundBody(
+                      `Payment received and placed under review (${verifyData.review_reason || "manual_review"}). Your wallet was not credited yet.`,
+                      false
+                    );
+                  } else if (verifyData.pending) {
+                    renderFundBody("Payment verification is still pending. Check Wallet Deposits in History shortly.", false);
+                  } else {
+                    renderFundBody("Payment verification did not credit the wallet.", true);
+                  }
+                } catch (vErr) {
+                  renderFundBody(vErr?.message || "Could not verify payment right now. Check History to retry.", true);
+                } finally {
+                  walletPaystackInFlight = false;
+                }
+              },
+              onCancel: async () => {
+                walletPaystackInFlight = false;
+                await loadExamStoreData();
+                renderFundBody("Paystack payment window was closed before completion.", false);
+              },
+            });
+          } catch (err) {
+            walletPaystackInFlight = false;
+            renderFundBody(err?.message || "Could not open Paystack checkout right now.", true);
+          }
+        });
+        return;
+      }
+
       const rulesHtml = `
         <div class="ep-wallet-rules-box">
           <strong>Deposit Rules &amp; Fees</strong>
@@ -1587,6 +1839,7 @@
 
       if (studentVirtualAccount) {
         bodyEl.innerHTML = `
+          ${tabsHtml}
           ${msgHtml}
           <div class="ep-va-details-card">
             <div class="ep-va-row"><span>Bank Name</span><strong>${escapeHtml(studentVirtualAccount.bank_name)}</strong></div>
@@ -1639,10 +1892,12 @@
             if (rBtn) { rBtn.disabled = false; rBtn.textContent = "I've Transferred — Refresh"; }
           }
         });
+        wireTabEvents();
         return;
       }
 
       bodyEl.innerHTML = `
+        ${tabsHtml}
         ${msgHtml}
         <p class="ep-checkout-help" style="margin-bottom:10px;">
           Generate your permanent bank account number for wallet top-ups. In live mode, banks require your 11-digit BVN or NIN once to open the account (never stored by ExamPilot).
@@ -1663,6 +1918,7 @@
         </div>
       `;
       document.getElementById("epCancelCreateVaBtn")?.addEventListener("click", hideModal);
+      wireTabEvents();
       document.getElementById("epCreateVaBtn")?.addEventListener("click", async () => {
         const btn = document.getElementById("epCreateVaBtn");
         const kycType = String(document.getElementById("epFundKycType")?.value || "").trim();

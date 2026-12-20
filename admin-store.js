@@ -55,6 +55,8 @@
       { value: "admin_debit", label: "Admin Debit" },
       { value: "reversal_recovery_debit", label: "Reversal Recovery" },
       { value: "manual_review", label: "Manual Review" },
+      { value: "pending", label: "Pending" },
+      { value: "abandoned", label: "Abandoned" },
       { value: "failed", label: "Failed" },
       { value: "reversed", label: "Reversed" },
     ],
@@ -828,6 +830,10 @@
             `;
           }
           if (tab === "payments_wallet") {
+            const retryHtml =
+              item.source === "wallet_paystack_intent" && item.status === "manual_review" && item.reference
+                ? ` <button type="button" class="btn-outline" style="padding:2px 8px;font-size:11px;margin-left:6px;" data-retry-paystack-intent-ref="${escapeHtml(item.reference)}">Retry Credit</button>`
+                : "";
             return `
               <tr>
                 <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
@@ -836,7 +842,7 @@
                 <td style="font-size:11px;">${escapeHtml(item.user_id || "—")}</td>
                 <td style="font-size:11px;">Gross: ${escapeHtml(formatKobo(item.gross_amount_kobo || 0))}<br>Fee: ${escapeHtml(formatKobo(item.fee_kobo || 0))} · Net: ${escapeHtml(formatKobo(item.net_amount_kobo || 0))}</td>
                 <td><span class="payment-badge">${escapeHtml(item.status)}</span></td>
-                <td style="font-size:11px;">${escapeHtml(item.detail || "—")}</td>
+                <td style="font-size:11px;">${escapeHtml(item.detail || "—")}${retryHtml}</td>
               </tr>
             `;
           }
@@ -864,6 +870,10 @@
               </tr>
             `;
           }
+          const allRetryHtml =
+            item.activity_type === "wallet_paystack_intent" && item.status === "manual_review" && item.reference
+              ? ` <button type="button" class="btn-outline" style="padding:2px 8px;font-size:11px;margin-left:6px;" data-retry-paystack-intent-ref="${escapeHtml(item.reference)}">Retry Credit</button>`
+              : "";
           return `
             <tr>
               <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
@@ -872,7 +882,7 @@
               <td style="font-size:11px;">${escapeHtml(item.user_id || "system")}</td>
               <td><span class="payment-badge">${escapeHtml(item.status)}</span></td>
               <td>${item.amount_kobo !== null && item.amount_kobo !== undefined ? escapeHtml(formatKobo(item.amount_kobo)) : "—"}</td>
-              <td style="font-size:11px;">${escapeHtml(item.summary || "—")}</td>
+              <td style="font-size:11px;">${escapeHtml(item.summary || "—")}${allRetryHtml}</td>
             </tr>
           `;
         })
@@ -942,6 +952,11 @@
       modal.dataset.boundTabs = "1";
       modal.addEventListener("click", (e) => {
         if (e.target === modal) closeLogsModal();
+        const retryBtn = e.target?.closest?.("[data-retry-paystack-intent-ref]");
+        if (retryBtn && !retryBtn.disabled) {
+          const ref = retryBtn.getAttribute("data-retry-paystack-intent-ref");
+          if (ref) retryPaystackWalletIntent(ref, retryBtn);
+        }
       });
       modal.querySelectorAll("[data-store-log-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -1204,6 +1219,32 @@
       setWalletStatusMessage(err?.message || "Wallet adjustment failed.", true);
     } finally {
       walletAdjustInFlight = false;
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
+  }
+
+  async function retryPaystackWalletIntent(reference, btn) {
+    const reason = String(window.prompt(`Enter reason for retrying Paystack wallet intent (${reference}):`) || "").trim();
+    if (!reason) return;
+    if (btn) btn.disabled = true;
+    setStoreLogsStatus("Re-verifying Paystack payment and retrying credit...");
+    try {
+      const res = await invokeAdminAction({
+        action: "retry_paystack_wallet_intent",
+        reference,
+        reason,
+      });
+      await fetchStoreLogsPage(storeLogsState.currentCursor);
+      await loadExamStoreAdmin();
+      setStoreLogsStatus(
+        res.credited
+          ? `Paystack deposit credited (${formatKobo(res.credited_amount_kobo || 0)}).`
+          : `Retry completed with status: ${res.status || res.code || "manual_review"}${res.review_reason ? ` (${res.review_reason})` : ""}.`,
+        !res.credited && res.status !== "manual_review"
+      );
+    } catch (err) {
+      setStoreLogsStatus(err?.message || "Paystack intent retry failed.", true);
+    } finally {
       if (btn && btn.isConnected) btn.disabled = false;
     }
   }
