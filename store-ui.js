@@ -518,11 +518,9 @@
         try {
           const walletTasks = STORE_WALLET_ENABLED && authUserId
             ? [
-                client
-                  .from("exam_store_wallet_virtual_accounts")
-                  .select("id, account_number, bank_name, account_name, is_test, active, created_at")
-                  .eq("user_id", authUserId)
-                  .maybeSingle(),
+                client.functions.invoke("store-wallet-virtual-account", {
+                  body: { action: "get_status" },
+                }),
                 client
                   .from("exam_store_wallet_deposits")
                   .select("id, provider_reference, gross_amount_kobo, provider_fee_kobo, net_amount_kobo, status, review_reason, is_test, credited_at, created_at")
@@ -554,8 +552,8 @@
           }
           if (STORE_WALLET_ENABLED) {
             const [vaRes, depRes, psIntRes] = walletBgRes;
-            if (vaRes?.status === "fulfilled" && !vaRes.value.error) {
-              studentVirtualAccount = vaRes.value.data || null;
+            if (vaRes?.status === "fulfilled" && !vaRes.value.error && vaRes.value.data?.success) {
+              studentVirtualAccount = vaRes.value.data.virtual_account || null;
             }
             if (depRes?.status === "fulfilled" && !depRes.value.error && Array.isArray(depRes.value.data)) {
               studentWalletDeposits = depRes.value.data;
