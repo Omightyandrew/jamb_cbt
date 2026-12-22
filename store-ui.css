@@ -1169,3 +1169,56 @@ body.is-services-active .top-header {
         grid-template-columns: 1fr 1fr;
     }
 }
+
+.ep-data-type-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.ep-data-type-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid #d1d5db;
+    background: #ffffff;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ep-data-type-tab:hover:not(:disabled) {
+    border-color: #008751;
+    color: #008751;
+}
+
+.ep-data-type-tab.is-active {
+    background: #008751;
+    border-color: #008751;
+    color: #ffffff;
+}
+
+.ep-data-type-tab.is-unavailable,
+.ep-data-type-tab:disabled {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #94a3b8;
+    cursor: not-allowed;
+}
+
+.ep-data-type-count {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.08);
+}
+
+.ep-data-type-tab.is-active .ep-data-type-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+}

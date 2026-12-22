@@ -463,12 +463,10 @@
           .select("id, slug, name, description, category, selling_price_kobo, premium_plan_days, is_active, sort_order, data_network, data_size_label, data_validity_label")
           .order("sort_order", { ascending: true }),
         STORE_WALLET_ENABLED && authUserId
-          ? client
-              .from("exam_store_wallets")
-              .select("user_id, balance_kobo, status, frozen_reason, outstanding_recovery_kobo")
-              .eq("user_id", authUserId)
-              .maybeSingle()
-          : Promise.resolve({ data: null, error: null }),
+          ? client.functions.invoke("store-wallet-virtual-account", {
+              body: { action: "get_status" },
+            })
+          : Promise.resolve({ data: { success: true, is_sandbox: null, wallet: null, virtual_account: null }, error: null }),
       ]);
       if (seq !== storeLoadSeq) return;
       if (settingsRes.error) throw settingsRes.error;
@@ -497,12 +495,22 @@
       }
 
       studentWallet = null;
+      studentVirtualAccount = null;
+      let walletIsSandbox = null;
       walletLoadError = null;
       if (STORE_WALLET_ENABLED) {
-        if (!walletRes.error) {
-          studentWallet = walletRes.data || null;
+        if (!walletRes.error && walletRes.data?.success) {
+          studentWallet = walletRes.data.wallet || null;
+          studentVirtualAccount = walletRes.data.virtual_account || null;
+          walletIsSandbox =
+            typeof walletRes.data.is_sandbox === "boolean"
+              ? walletRes.data.is_sandbox
+              : null;
         } else {
-          walletLoadError = walletRes.error.message || "Unable to load wallet.";
+          walletLoadError =
+            walletRes.error?.message ||
+            walletRes.data?.message ||
+            "Unable to load wallet.";
         }
       }
 
@@ -516,21 +524,20 @@
       // Background loading: History, virtual account, and airtime/data pricing (non-blocking)
       (async () => {
         try {
-          const walletTasks = STORE_WALLET_ENABLED && authUserId
+          const walletTasks = STORE_WALLET_ENABLED && authUserId && typeof walletIsSandbox === "boolean"
             ? [
-                client.functions.invoke("store-wallet-virtual-account", {
-                  body: { action: "get_status" },
-                }),
                 client
                   .from("exam_store_wallet_deposits")
                   .select("id, provider_reference, gross_amount_kobo, provider_fee_kobo, net_amount_kobo, status, review_reason, is_test, credited_at, created_at")
                   .eq("user_id", authUserId)
+                  .eq("is_test", walletIsSandbox)
                   .order("created_at", { ascending: false })
                   .limit(30),
                 client
                   .from("exam_store_wallet_paystack_intents")
                   .select("id, reference, intended_amount_kobo, currency, status, paystack_transaction_id, verified_amount_kobo, paystack_fees_kobo, credited_amount_kobo, review_reason, is_test, credited_at, created_at")
                   .eq("user_id", authUserId)
+                  .eq("is_test", walletIsSandbox)
                   .order("created_at", { ascending: false })
                   .limit(30),
               ]
@@ -550,11 +557,8 @@
           if (ordersRes.status === "fulfilled" && !ordersRes.value.error) {
             studentOrders = Array.isArray(ordersRes.value.data) ? ordersRes.value.data : [];
           }
-          if (STORE_WALLET_ENABLED) {
-            const [vaRes, depRes, psIntRes] = walletBgRes;
-            if (vaRes?.status === "fulfilled" && !vaRes.value.error && vaRes.value.data?.success) {
-              studentVirtualAccount = vaRes.value.data.virtual_account || null;
-            }
+          if (STORE_WALLET_ENABLED && typeof walletIsSandbox === "boolean") {
+            const [depRes, psIntRes] = walletBgRes;
             if (depRes?.status === "fulfilled" && !depRes.value.error && Array.isArray(depRes.value.data)) {
               studentWalletDeposits = depRes.value.data;
             }
@@ -614,7 +618,13 @@
               dataBundlePricingLoadFailed = true;
             } else {
               for (const plan of dpData.plans) {
-                if (plan && plan.data_network) {
+                if (
+                  plan &&
+                  plan.data_network &&
+                  plan.is_active !== false &&
+                  Number.isFinite(Number(plan.effective_price_kobo)) &&
+                  Number(plan.effective_price_kobo) > 0
+                ) {
                   const list = dataBundlesByNetwork.get(plan.data_network) || [];
                   list.push(plan);
                   dataBundlesByNetwork.set(plan.data_network, list);
@@ -667,7 +677,9 @@
     for (const slot of STORE_CATALOG_SLOTS) {
       if (slot.category === "data_bundle_network") {
         const net = slot.data_network;
-        const plans = dataBundlesByNetwork.get(net) || [];
+        const plans = (dataBundlesByNetwork.get(net) || []).filter(
+          (pl) => pl && pl.is_active !== false && Number(pl.effective_price_kobo) > 0
+        );
         let hasActiveDbForNet = false;
         for (const r of activeProductsBySlug.values()) {
           if (r.category === "data_bundle" && r.data_network === net && r.is_active === true) {
@@ -2161,8 +2173,11 @@
               </div>
               <div class="ep-checkout-field" id="storeCheckoutPlanWrap" hidden>
                 <label for="storeCheckoutPlanSelect">Select Data Plan</label>
+                <div class="ep-data-type-tabs" id="storeDataTypeTabs" role="tablist" aria-label="Data plan category" hidden></div>
                 <select id="storeCheckoutPlanSelect"></select>
                 <div class="ep-checkout-breakdown" id="storeCheckoutDataSummary">
+                  <div class="ep-checkout-breakdown-row"><span>Network / Category</span><strong id="storeDataPlanCategory">—</strong></div>
+                  <div class="ep-checkout-breakdown-row"><span>Bundle / Validity</span><strong id="storeDataPlanMeta">—</strong></div>
                   <div class="ep-checkout-breakdown-row is-total"><span>Total to Pay</span><strong id="storeDataPlanTotal">—</strong></div>
                 </div>
               </div>
@@ -2221,7 +2236,10 @@
       const profileWrap = document.getElementById("storeCheckoutProfileWrap");
       const profileInput = document.getElementById("storeCheckoutProfileCode");
       const planWrap = document.getElementById("storeCheckoutPlanWrap");
+      const dataTypeTabs = document.getElementById("storeDataTypeTabs");
       const planSelect = document.getElementById("storeCheckoutPlanSelect");
+      const dataCategoryEl = document.getElementById("storeDataPlanCategory");
+      const dataMetaEl = document.getElementById("storeDataPlanMeta");
       const dataTotalEl = document.getElementById("storeDataPlanTotal");
       const phoneWrap = document.getElementById("storeCheckoutPhoneWrap");
       const phoneInput = document.getElementById("storeCheckoutPhone");
@@ -2271,9 +2289,34 @@
         if (totalEl) totalEl.textContent = formatKoboToNaira(b.totalKobo);
       };
 
+      const formatDataTypeLabel = (rawType) => {
+        const dt = String(rawType || "").trim().toLowerCase();
+        if (dt === "sme") return "SME";
+        if (dt === "corporate") return "Corporate";
+        if (dt === "gifting") return "Gifting";
+        return dt ? dt.toUpperCase() : "Standard";
+      };
+
+      const isEligibleDataPlan = (pl) =>
+        Boolean(pl && pl.slug && pl.is_active !== false && Number(pl.effective_price_kobo) > 0);
+
+      const allRawPlans = isDataBundle ? (product.plans || []) : [];
+      const eligibleDataPlans = allRawPlans.filter(isEligibleDataPlan);
+
       const updateDataPlanSummary = () => {
         if (!isDataBundle || !planSelect) return;
-        const chosen = (product.plans || []).find((pl) => pl.slug === planSelect.value);
+        const chosen = eligibleDataPlans.find((pl) => pl.slug === planSelect.value) || null;
+        if (dataCategoryEl) {
+          const netLabel = getCheckoutNetworkLabel(chosen?.data_network || product.data_network);
+          const catLabel = chosen ? formatDataTypeLabel(chosen.vtugate_data_type) : "—";
+          dataCategoryEl.textContent = chosen ? `${netLabel} · ${catLabel}` : "—";
+        }
+        if (dataMetaEl) {
+          const meta = chosen
+            ? [chosen.data_size_label, chosen.data_validity_label].filter(Boolean).join(" · ") || chosen.name
+            : "—";
+          dataMetaEl.textContent = meta;
+        }
         if (dataTotalEl) {
           dataTotalEl.textContent = chosen ? formatKoboToNaira(chosen.effective_price_kobo) : "—";
         }
@@ -2310,19 +2353,85 @@
       }
       if (planSelect) {
         if (isDataBundle) {
-          planSelect.innerHTML = (product.plans || [])
-            .map((pl) => {
-              const meta = [pl.data_size_label, pl.data_validity_label].filter(Boolean).join(" · ");
-              const label = meta
-                ? `${pl.name} (${meta}) — ${formatKoboToNaira(pl.effective_price_kobo)}`
-                : `${pl.name} — ${formatKoboToNaira(pl.effective_price_kobo)}`;
-              return `<option value="${escapeHtml(pl.slug)}">${escapeHtml(label)}</option>`;
-            })
-            .join("");
+          let activeDataType = "all";
+          const dataCategories = [
+            { id: "all", label: "All" },
+            { id: "sme", label: "SME" },
+            { id: "corporate", label: "Corporate" },
+            { id: "gifting", label: "Gifting" },
+          ];
+          const matchesDataType = (pl, catId) => {
+            if (catId === "all") return true;
+            return String(pl?.vtugate_data_type || "").trim().toLowerCase() === catId;
+          };
+          const renderPlanSelectOptions = () => {
+            const filteredAll = allRawPlans.filter((pl) => matchesDataType(pl, activeDataType));
+            const filteredEligible = filteredAll.filter(isEligibleDataPlan);
+            const filteredUnavailable = filteredAll.filter((pl) => !isEligibleDataPlan(pl));
+            const optionsHtml = [
+              ...filteredEligible.map((pl) => {
+                const typeLabel = formatDataTypeLabel(pl.vtugate_data_type);
+                const meta = [pl.data_size_label, pl.data_validity_label].filter(Boolean).join(" · ");
+                const label = meta
+                  ? `[${typeLabel}] ${pl.name} (${meta}) — ${formatKoboToNaira(pl.effective_price_kobo)}`
+                  : `[${typeLabel}] ${pl.name} — ${formatKoboToNaira(pl.effective_price_kobo)}`;
+                return `<option value="${escapeHtml(pl.slug)}">${escapeHtml(label)}</option>`;
+              }),
+              ...filteredUnavailable.map((pl) => {
+                const typeLabel = formatDataTypeLabel(pl.vtugate_data_type);
+                return `<option value="" disabled>[${escapeHtml(typeLabel)}] ${escapeHtml(pl.name || "Plan")} — Unavailable</option>`;
+              }),
+            ];
+            planSelect.innerHTML = optionsHtml.length
+              ? optionsHtml.join("")
+              : `<option value="" disabled>No available plans in this category</option>`;
+            planSelect.disabled = filteredEligible.length === 0;
+            updateDataPlanSummary();
+          };
+          const renderDataTypeTabs = () => {
+            if (!dataTypeTabs) return;
+            dataTypeTabs.hidden = false;
+            dataTypeTabs.innerHTML = dataCategories
+              .map((cat) => {
+                const count = eligibleDataPlans.filter((pl) => matchesDataType(pl, cat.id)).length;
+                const isActive = activeDataType === cat.id;
+                const isDisabled = cat.id !== "all" && count === 0;
+                const badge = isDisabled ? "Unavailable" : String(count);
+                return `
+                  <button
+                    type="button"
+                    role="tab"
+                    class="ep-data-type-tab ${isActive ? "is-active" : ""} ${isDisabled ? "is-unavailable" : ""}"
+                    data-data-type="${escapeHtml(cat.id)}"
+                    aria-selected="${isActive ? "true" : "false"}"
+                    ${isDisabled ? "disabled" : ""}
+                  >
+                    <span>${escapeHtml(cat.label)}</span>
+                    <span class="ep-data-type-count">${escapeHtml(badge)}</span>
+                  </button>
+                `;
+              })
+              .join("");
+            dataTypeTabs.querySelectorAll("[data-data-type]").forEach((btn) => {
+              btn.onclick = () => {
+                const nextType = btn.getAttribute("data-data-type") || "all";
+                if (btn.disabled) return;
+                activeDataType = nextType;
+                renderDataTypeTabs();
+                renderPlanSelectOptions();
+              };
+            });
+          };
+          renderDataTypeTabs();
+          renderPlanSelectOptions();
           planSelect.onchange = updateDataPlanSummary;
-          updateDataPlanSummary();
         } else {
+          if (dataTypeTabs) {
+            dataTypeTabs.hidden = true;
+            dataTypeTabs.innerHTML = "";
+          }
           planSelect.innerHTML = "";
+          planSelect.disabled = false;
           planSelect.onchange = null;
         }
       }
@@ -2565,8 +2674,9 @@
         }
         if (isDataBundle) {
           dataPlanSlug = String(planSelect?.value || "").trim();
-          if (!dataPlanSlug) {
-            showValidationError("Please select a data bundle plan.");
+          const chosenPlan = eligibleDataPlans.find((pl) => pl.slug === dataPlanSlug);
+          if (!dataPlanSlug || !chosenPlan) {
+            showValidationError("Please select an available data bundle plan.");
             return;
           }
         }
