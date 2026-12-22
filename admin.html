@@ -2033,6 +2033,13 @@ Reports are calculated from your existing Supabase tables.
       <option value="gifting">Data Type: Gifting</option>
       <option value="unclassified">Data Type: Unclassified / Legacy</option>
     </select>
+    <select id="storePlanStatusFilter" onchange="window.examStoreAdmin?.renderProducts?.()">
+      <option value="">All Review Statuses</option>
+      <option value="available">Status: Available (Approved)</option>
+      <option value="needs_review">Status: Needs Review</option>
+      <option value="excluded">Status: Excluded</option>
+      <option value="legacy_unreviewed">Status: Legacy Unreviewed</option>
+    </select>
     <button type="button" id="checkDataCatalogBtn" onclick="window.examStoreAdmin?.checkDataCatalogue?.()" style="background:#0f172a;">Inspect VTUGATE Catalogue</button>
     <button type="button" id="syncDataCatalogBtn" onclick="window.examStoreAdmin?.syncDataCatalog?.()">↻ Sync VTUGATE Data Catalogue</button>
   </div>
@@ -2054,6 +2061,36 @@ Reports are calculated from your existing Supabase tables.
       </thead>
       <tbody id="storeProductsBody">
         <tr><td colspan="7" class="empty-payments">Open Exam Store to load products.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h4 style="margin:0 0 10px;font-size:14px;">VTUGATE Plan Conflicts</h4>
+  <div class="subscription-toolbar" style="grid-template-columns:1fr auto;gap:8px;margin-bottom:8px;">
+    <select id="storeConflictStatusFilter" onchange="window.examStoreAdmin?.renderConflicts?.()">
+      <option value="open" selected>Open Conflicts</option>
+      <option value="">All Conflicts (Open &amp; Resolved)</option>
+      <option value="resolved_keep_existing">Resolved: Keep Existing</option>
+      <option value="resolved_replaced">Resolved: Replaced</option>
+      <option value="ignored">Ignored</option>
+    </select>
+    <button type="button" onclick="window.examStoreAdmin?.load?.()">Refresh Conflicts</button>
+  </div>
+  <p id="examStoreConflictStatusMsg" style="margin:0 0 8px;font-size:12px;font-weight:700;"></p>
+  <div class="payment-table-wrap" style="margin-bottom:18px;">
+    <table class="payment-table">
+      <thead>
+        <tr>
+          <th>Conflict &amp; Reason</th>
+          <th>Existing Product</th>
+          <th>Incoming Provider Plan</th>
+          <th>Cost &amp; Labels</th>
+          <th>Status &amp; Timestamps</th>
+          <th>Resolution</th>
+        </tr>
+      </thead>
+      <tbody id="storeConflictsBody">
+        <tr><td colspan="6" class="empty-payments">Open Exam Store to load conflicts.</td></tr>
       </tbody>
     </table>
   </div>

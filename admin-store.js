@@ -3,6 +3,7 @@
 
   let storeState = {
     products: [],
+    conflicts: [],
     orders: [],
     searchOrders: null,
     summary: null,
@@ -12,6 +13,7 @@
     auditLogs: [],
     errors: {
       products: null,
+      conflicts: null,
       orders: null,
       summary: null,
       balance: null,
@@ -22,6 +24,8 @@
   let walletFreezeInFlight = false;
   let walletAdjustInFlight = false;
   let walletPauseToggleInFlight = false;
+  let reviewActionInFlight = false;
+  let conflictActionInFlight = false;
   let pendingWalletAdjustment = null;
 
   const LOG_TAB_STATUS_OPTIONS = {
@@ -190,6 +194,7 @@
     try {
       const [
         productsRes,
+        conflictsRes,
         ordersRes,
         summaryRes,
         balanceRes,
@@ -199,6 +204,11 @@
         walletsListRes,
       ] = await Promise.allSettled([
         invokeAdminAction({ action: "list_products" }),
+        client
+          .from("exam_store_vtugate_plan_conflicts")
+          .select("*")
+          .order("last_seen_at", { ascending: false })
+          .limit(200),
         invokeAdminAction({
           action: "list_orders",
           limit: 100,
@@ -212,7 +222,7 @@
         invokeAdminAction({ action: "list_wallets", limit: 100 }),
       ]);
 
-      storeState.errors = { products: null, orders: null, summary: null, balance: null };
+      storeState.errors = { products: null, conflicts: null, orders: null, summary: null, balance: null };
       storeState.searchOrders = null;
       storeState.walletSummary = walletSummaryRes.status === "fulfilled" ? walletSummaryRes.value?.summary || null : null;
       storeState.wallets = walletsListRes.status === "fulfilled" ? walletsListRes.value?.wallets || [] : [];
@@ -222,6 +232,16 @@
         storeState.products = productsRes.value.products || [];
       } else {
         storeState.errors.products = productsRes.reason?.message || "Failed to load products.";
+      }
+
+      if (conflictsRes.status === "fulfilled" && !conflictsRes.value?.error) {
+        storeState.conflicts = Array.isArray(conflictsRes.value?.data) ? conflictsRes.value.data : [];
+      } else {
+        storeState.conflicts = [];
+        storeState.errors.conflicts =
+          conflictsRes.status === "rejected"
+            ? (conflictsRes.reason?.message || "Failed to load conflicts.")
+            : (conflictsRes.value?.error?.message || "Failed to load conflicts.");
       }
 
       if (ordersRes.status === "fulfilled") {
@@ -372,6 +392,45 @@
     return { min: 5, max: 5000 };
   }
 
+  function getDataBundleActivationGuard(product, cfg, effectivePriceKobo) {
+    const status = String(cfg?.vtugate_plan_status || "").trim().toLowerCase();
+    const verifiedSid = Number(cfg?.vtugate_service_id || 0);
+    const planCode = String(cfg?.vtugate_plan_code || "").trim();
+    const costKobo = Number(cfg?.provider_cost_kobo || 0);
+    const retailKobo = Number(effectivePriceKobo || 0);
+
+    if (status !== "available") {
+      return { allowed: false, reason: `Review status is "${status || "unreviewed"}" (must be available).` };
+    }
+    if (!Number.isInteger(verifiedSid) || verifiedSid <= 0) {
+      return { allowed: false, reason: "Verified purchase service ID is missing." };
+    }
+    if (!planCode) {
+      return { allowed: false, reason: "VTUGATE plan code is missing." };
+    }
+    if (!Number.isInteger(costKobo) || costKobo <= 0) {
+      return { allowed: false, reason: "Provider cost must be greater than ₦0." };
+    }
+    if (!Number.isFinite(retailKobo) || retailKobo <= costKobo) {
+      return { allowed: false, reason: "Selling price must be strictly greater than provider cost." };
+    }
+    return { allowed: true, reason: "" };
+  }
+
+  function formatPlanStatusBadge(status) {
+    const s = String(status || "").trim().toLowerCase();
+    if (s === "available") {
+      return { label: "available", style: "background:#dcfce7;color:#15803d;" };
+    }
+    if (s === "excluded") {
+      return { label: "excluded", style: "background:#fee2e2;color:#b91c1c;" };
+    }
+    if (s === "legacy_unreviewed") {
+      return { label: "legacy_unreviewed", style: "background:#fef3c7;color:#92400e;" };
+    }
+    return { label: s || "needs_review", style: "background:#ffedd5;color:#c2410c;" };
+  }
+
   function renderProductsTable() {
     const tbody = document.getElementById("storeProductsBody");
     if (!tbody) return;
@@ -386,6 +445,7 @@
 
     const filterVal = String(document.getElementById("storeProductFilter")?.value || "").trim();
     const dataTypeFilter = String(document.getElementById("storeDataTypeFilter")?.value || "").trim().toLowerCase();
+    const planStatusFilter = String(document.getElementById("storePlanStatusFilter")?.value || "").trim().toLowerCase();
     const visibleProducts = storeState.products.filter((p) => {
       if (dataTypeFilter) {
         if (!isDataBundleProduct(p)) return false;
@@ -395,6 +455,11 @@
         } else if (rowType !== dataTypeFilter) {
           return false;
         }
+      }
+      if (planStatusFilter) {
+        if (!isDataBundleProduct(p)) return false;
+        const rowStatus = String(p.admin_config?.vtugate_plan_status || "needs_review").trim().toLowerCase();
+        if (rowStatus !== planStatusFilter) return false;
       }
       if (!filterVal) return true;
       if (filterVal === "exam") {
@@ -460,14 +525,25 @@
                   ? "background:#dcfce7;color:#15803d;"
                   : "background:#f1f5f9;color:#475569;";
           const metaParts = [netLabel, p.data_size_label, p.data_validity_label].filter(Boolean);
+          const statusBadge = formatPlanStatusBadge(cfg.vtugate_plan_status);
+          const reviewReason = cfg.vtugate_review_reason ? String(cfg.vtugate_review_reason) : "";
+          const approvedAtText = cfg.vtugate_approved_at
+            ? new Date(cfg.vtugate_approved_at).toLocaleString()
+            : "";
+          const guard = getDataBundleActivationGuard(p, cfg, autoKobo);
+          const disableResume = !p.is_active && !guard.allowed;
+          const suggestedVerifiedSid = cfg.vtugate_service_id || cfg.vtugate_candidate_service_id || "";
           return `
             <tr data-product-row="${escapeHtml(p.id)}" data-product-category="data_bundle">
               <td>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong>${escapeHtml(p.name)}</strong>
                   <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;${dataTypeStyle}">${escapeHtml(dataTypeLabel)}</span>
+                  <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;${statusBadge.style}">${escapeHtml(statusBadge.label)}</span>
                 </div>
                 <div style="font-size:11px;color:#637169;">${escapeHtml(p.slug)}${metaParts.length ? " · " + escapeHtml(metaParts.join(" · ")) : ""}</div>
+                ${reviewReason ? `<div style="font-size:11px;color:#b45309;margin-top:2px;">Reason: ${escapeHtml(reviewReason)}</div>` : ""}
+                ${approvedAtText ? `<div style="font-size:10px;color:#15803d;margin-top:2px;">Approved: ${escapeHtml(approvedAtText)}</div>` : ""}
               </td>
               <td>
                 <div style="display:grid;gap:4px;">
@@ -486,17 +562,35 @@
                 </div>
               </td>
               <td><input type="number" min="0" step="0.01" class="store-inp-cost" value="${escapeHtml(koboToDecimalNaira(costKobo))}" style="width:88px;"></td>
-              <td><input type="text" class="store-inp-sid" value="${escapeHtml(cfg.vtugate_service_id || "")}" disabled style="width:95px;background:#f1f5f9;"></td>
+              <td>
+                <div style="display:grid;gap:3px;font-size:11px;">
+                  <div><strong>Verified Purchase ID:</strong> ${cfg.vtugate_service_id ? escapeHtml(String(cfg.vtugate_service_id)) : '<span style="color:#b45309;">None</span>'}</div>
+                  <div><strong>Candidate ID:</strong> ${cfg.vtugate_candidate_service_id ? escapeHtml(String(cfg.vtugate_candidate_service_id)) : "—"}</div>
+                  <div><strong>Parent ID:</strong> ${cfg.vtugate_parent_service_id ? escapeHtml(String(cfg.vtugate_parent_service_id)) : "—"}</div>
+                  <div><strong>Raw Plan ID:</strong> ${cfg.vtugate_plan_service_id ? escapeHtml(String(cfg.vtugate_plan_service_id)) : "—"}</div>
+                  <input type="hidden" class="store-inp-sid" value="${escapeHtml(cfg.vtugate_service_id || "")}">
+                </div>
+              </td>
               <td><input type="text" class="store-inp-vid" value="${escapeHtml(cfg.vtugate_plan_code || "")}" disabled style="width:115px;background:#f1f5f9;"></td>
               <td>
                 <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:600;">
-                  <input type="checkbox" class="store-inp-active" ${p.is_active ? "checked" : ""} style="width:auto;">
+                  <input type="checkbox" class="store-inp-active" ${p.is_active ? "checked" : ""} ${disableResume ? "disabled" : ""} style="width:auto;">
                   <span class="payment-badge ${p.is_active ? "active" : "pending"}">${p.is_active ? "On Sale" : "Paused"}</span>
                 </label>
+                ${disableResume ? `<div style="font-size:10px;color:#b45309;margin-top:4px;">${escapeHtml(guard.reason)}</div>` : ""}
               </td>
-              <td style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="payment-action" data-toggle-product-active="${escapeHtml(p.id)}" data-next-active="${p.is_active ? "false" : "true"}" style="background:${p.is_active ? "#b45309" : "#008751"}!important;">${p.is_active ? "Pause Sales" : "Resume Sales"}</button>
-                <button type="button" class="payment-action" data-save-product="${escapeHtml(p.id)}">Save Changes</button>
+              <td style="display:grid;gap:5px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="payment-action" data-toggle-product-active="${escapeHtml(p.id)}" data-next-active="${p.is_active ? "false" : "true"}" ${disableResume ? "disabled" : ""} style="background:${p.is_active ? "#b45309" : "#008751"}!important;${disableResume ? "opacity:0.5;cursor:not-allowed;" : ""}">${p.is_active ? "Pause Sales" : "Resume Sales"}</button>
+                  <button type="button" class="payment-action" data-save-product="${escapeHtml(p.id)}">Save Changes</button>
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;padding-top:4px;border-top:1px solid #e2e8f0;">
+                  <input type="number" min="1" step="1" class="store-inp-verified-sid" placeholder="Verified ID" value="${escapeHtml(String(suggestedVerifiedSid))}" style="width:82px;font-size:11px;">
+                  <input type="text" class="store-inp-review-note" placeholder="Review / eligibility note" value="" style="width:125px;font-size:11px;">
+                  <button type="button" class="payment-action" data-review-plan="${escapeHtml(p.id)}" data-review-action="approve" style="background:#0f766e!important;">Approve</button>
+                  <button type="button" class="payment-action" data-review-plan="${escapeHtml(p.id)}" data-review-action="exclude" style="background:#b91c1c!important;">Exclude</button>
+                  <button type="button" class="payment-action" data-review-plan="${escapeHtml(p.id)}" data-review-action="reset_review" style="background:#475569!important;">Reset Review</button>
+                </div>
               </td>
             </tr>
           `;
@@ -589,6 +683,14 @@
     });
     tbody.querySelectorAll("[data-save-product]").forEach((btn) => {
       btn.addEventListener("click", () => saveProductRow(btn.getAttribute("data-save-product")));
+    });
+    tbody.querySelectorAll("[data-review-plan]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        reviewVtugateDataPlan(
+          btn.getAttribute("data-review-plan"),
+          btn.getAttribute("data-review-action")
+        )
+      );
     });
   }
 
@@ -1311,10 +1413,170 @@
     renderSummary();
     renderSettingsForm();
     renderProductsTable();
+    renderConflictsTable();
     renderOrdersTable();
     renderWalletSummary();
     renderWalletsTable();
     renderDepositsTable();
+  }
+
+  function setConflictStatusMessage(msg, isError = false) {
+    const el = document.getElementById("examStoreConflictStatusMsg");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.style.color = isError ? "#b91c1c" : "#006b40";
+  }
+
+  function renderConflictsTable() {
+    const tbody = document.getElementById("storeConflictsBody");
+    if (!tbody) return;
+    if (storeState.errors.conflicts) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-payments" style="color:#b91c1c;">Unable to load conflicts: ${escapeHtml(storeState.errors.conflicts)}</td></tr>`;
+      return;
+    }
+    const statusFilter = String(document.getElementById("storeConflictStatusFilter")?.value ?? "open").trim().toLowerCase();
+    const rows = (storeState.conflicts || []).filter((c) =>
+      statusFilter ? String(c.resolution_status || "").toLowerCase() === statusFilter : true
+    );
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-payments">No VTUGATE plan conflicts match the selected filter.</td></tr>`;
+      return;
+    }
+
+    const prodById = new Map((storeState.products || []).map((p) => [String(p.id), p]));
+    tbody.innerHTML = rows
+      .map((c) => {
+        const existing = c.existing_product_id ? prodById.get(String(c.existing_product_id)) : null;
+        const eCfg = existing?.admin_config || {};
+        const isOpen = String(c.resolution_status || "") === "open";
+        const netLabel = String(c.conflicting_network || "").toLowerCase() === "etisalat"
+          ? "9MOBILE"
+          : String(c.conflicting_network || "").toUpperCase();
+        const firstSeen = c.first_seen_at ? new Date(c.first_seen_at).toLocaleString() : "—";
+        const lastSeen = c.last_seen_at ? new Date(c.last_seen_at).toLocaleString() : "—";
+        const resolvedAt = c.resolved_at ? new Date(c.resolved_at).toLocaleString() : "";
+        return `
+          <tr data-conflict-row="${escapeHtml(c.id)}">
+            <td>
+              <div style="font-weight:700;">${escapeHtml(c.conflict_reason || "cross_parent_purchase_identity_conflict")}</div>
+              <div style="font-size:11px;color:#475569;">Code: ${escapeHtml(c.plan_code || "")}</div>
+              <div style="font-size:10px;color:#64748b;">FP: ${escapeHtml(String(c.conflict_fingerprint || "").slice(0, 12))}</div>
+            </td>
+            <td>
+              <div style="font-weight:600;">${escapeHtml(existing?.name || c.existing_product_slug_snapshot || "(Deleted product)")}</div>
+              <div style="font-size:11px;color:#475569;">
+                Parent: ${escapeHtml(String(eCfg.vtugate_parent_service_id ?? "—"))} ·
+                Plan: ${escapeHtml(String(eCfg.vtugate_plan_service_id ?? "—"))} ·
+                Cand: ${escapeHtml(String(eCfg.vtugate_candidate_service_id ?? "—"))} ·
+                Verified: ${escapeHtml(String(eCfg.vtugate_service_id ?? "—"))}
+              </div>
+            </td>
+            <td>
+              <div style="font-weight:600;">${escapeHtml(c.conflicting_catalog_name || "")}</div>
+              <div style="font-size:11px;color:#475569;">
+                ${escapeHtml(netLabel)} · ${escapeHtml(String(c.conflicting_data_type || ""))} ·
+                Parent: ${escapeHtml(String(c.conflicting_parent_service_id ?? "—"))} ·
+                Plan: ${escapeHtml(String(c.conflicting_plan_service_id ?? "—"))} ·
+                Cand: ${escapeHtml(String(c.candidate_service_id ?? "—"))}
+              </div>
+            </td>
+            <td>
+              <div>Cost: <strong>${escapeHtml(formatKobo(Number(c.conflicting_provider_cost_kobo || 0)))}</strong></div>
+              <div style="font-size:11px;color:#475569;">Size: ${escapeHtml(c.conflicting_size_label || "—")} · Validity: ${escapeHtml(c.conflicting_validity_label || "—")}</div>
+            </td>
+            <td>
+              <span class="payment-badge ${isOpen ? "pending" : "active"}">${escapeHtml(c.resolution_status || "open")}</span>
+              <div style="font-size:10px;color:#64748b;margin-top:3px;">First: ${escapeHtml(firstSeen)}<br>Last: ${escapeHtml(lastSeen)}${resolvedAt ? `<br>Resolved: ${escapeHtml(resolvedAt)}` : ""}</div>
+            </td>
+            <td>
+              ${
+                isOpen
+                  ? `<div style="display:flex;gap:4px;flex-wrap:wrap;">
+                      <button type="button" class="payment-action" data-resolve-conflict="${escapeHtml(c.id)}" data-resolution-action="keep_existing" style="background:#0f766e!important;">Keep Existing</button>
+                      <button type="button" class="payment-action" data-resolve-conflict="${escapeHtml(c.id)}" data-resolution-action="replace" style="background:#b45309!important;">Replace</button>
+                      <button type="button" class="payment-action" data-resolve-conflict="${escapeHtml(c.id)}" data-resolution-action="ignore" style="background:#475569!important;">Ignore</button>
+                    </div>`
+                  : `<span style="font-size:11px;color:#64748b;">Resolved</span>`
+              }
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    tbody.querySelectorAll("[data-resolve-conflict]").forEach((btn) => {
+      btn.addEventListener("click", () =>
+        resolveVtugateConflict(
+          btn.getAttribute("data-resolve-conflict"),
+          btn.getAttribute("data-resolution-action")
+        )
+      );
+    });
+  }
+
+  async function reviewVtugateDataPlan(productId, reviewAction) {
+    if (!productId || !reviewAction || reviewActionInFlight) return;
+    const row = document.querySelector(`[data-product-row="${CSS.escape(productId)}"]`);
+    const note = String(row?.querySelector(".store-inp-review-note")?.value || "").trim();
+    const payload = {
+      action: "review_vtugate_data_plan",
+      product_id: productId,
+      review_action: reviewAction,
+    };
+    if (reviewAction === "approve") {
+      const verifiedSid = Number(row?.querySelector(".store-inp-verified-sid")?.value || 0);
+      if (!Number.isInteger(verifiedSid) || verifiedSid <= 0) {
+        setProductStatusMessage("Enter a positive integer Verified Purchase Service ID before approving.", true);
+        return;
+      }
+      payload.verified_service_id = verifiedSid;
+    }
+    if (note) {
+      payload.review_reason = note;
+      payload.eligibility_metadata = { note };
+    }
+
+    reviewActionInFlight = true;
+    const buttons = row ? Array.from(row.querySelectorAll("[data-review-plan]")) : [];
+    buttons.forEach((b) => { b.disabled = true; });
+    setProductStatusMessage(`Submitting ${reviewAction} review...`);
+    try {
+      const res = await invokeAdminAction(payload);
+      await loadExamStoreAdmin();
+      setProductStatusMessage(
+        `Plan ${escapeHtml(reviewAction)} completed (${res?.new_state?.vtugate_plan_status || reviewAction}). Product remains inactive until explicitly enabled.`
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Failed to review VTUGATE data plan.", true);
+    } finally {
+      reviewActionInFlight = false;
+      buttons.forEach((b) => { if (b.isConnected) b.disabled = false; });
+    }
+  }
+
+  async function resolveVtugateConflict(conflictId, resolutionAction) {
+    if (!conflictId || !resolutionAction || conflictActionInFlight) return;
+    const row = document.querySelector(`[data-conflict-row="${CSS.escape(conflictId)}"]`);
+    const buttons = row ? Array.from(row.querySelectorAll("[data-resolve-conflict]")) : [];
+    conflictActionInFlight = true;
+    buttons.forEach((b) => { b.disabled = true; });
+    setConflictStatusMessage(`Resolving conflict (${resolutionAction})...`);
+    try {
+      const res = await invokeAdminAction({
+        action: "resolve_vtugate_conflict",
+        conflict_id: conflictId,
+        resolution_action: resolutionAction,
+      });
+      await loadExamStoreAdmin();
+      setConflictStatusMessage(
+        `Conflict resolved (${res?.new_state?.resolution_status || resolutionAction}).`
+      );
+    } catch (err) {
+      setConflictStatusMessage(err?.message || "Failed to resolve VTUGATE conflict.", true);
+    } finally {
+      conflictActionInFlight = false;
+      buttons.forEach((b) => { if (b.isConnected) b.disabled = false; });
+    }
   }
 
   async function toggleProductAvailability(productId, nextActive) {
@@ -1326,13 +1588,18 @@
     if (nextActive) {
       const product = storeState.products.find((p) => String(p.id) === String(productId));
       if (isDataBundleProduct(product)) {
-        const costKobo = Number(product?.admin_config?.provider_cost_kobo || 0);
+        const cfg = product?.admin_config || {};
+        const costKobo = Number(cfg.provider_cost_kobo || 0);
         const overrideKobo = Number(product?.selling_price_kobo || 0);
-        if (costKobo <= 0 && overrideKobo <= 0) {
-          setProductStatusMessage(
-            "Provider cost or selling price must be greater than ₦0 before enabling sales.",
-            true
-          );
+        const markupType = cfg.markup_type === "percent" ? "percent" : "fixed";
+        const markupVal = Number(cfg.markup_value || 0);
+        const effectiveKobo =
+          overrideKobo > 0
+            ? overrideKobo
+            : costKobo + (markupType === "percent" ? Math.round((costKobo * markupVal) / 100) : Math.round(markupVal));
+        const guard = getDataBundleActivationGuard(product, cfg, effectiveKobo);
+        if (!guard.allowed) {
+          setProductStatusMessage(guard.reason, true);
           return;
         }
       } else if (!isAirtimeProduct(product)) {
@@ -1650,6 +1917,13 @@
     const errors = Array.isArray(res?.network_errors) ? res.network_errors : [];
 
     const parts = [];
+    const insertedCount = Number(res?.inserted_count || 0);
+    const updatedCount = Number(res?.updated_count || 0);
+    const conflictCount = Number(res?.conflict_count || 0);
+    const deactivatedCount = Number(res?.deactivated_count || 0);
+    parts.push(
+      `<div><strong>Sync Summary:</strong> ${insertedCount} inserted · ${updatedCount} updated · <span style="color:${conflictCount > 0 ? "#b45309" : "inherit"};">${conflictCount} conflicts</span> · ${deactivatedCount} deactivated</div>`
+    );
     if (synced.length) {
       const items = synced
         .map((s) => `${escapeHtml(String(s.network || "").toUpperCase())} ${escapeHtml(String(s.data_type || ""))} (#${escapeHtml(String(s.service_id))}: ${escapeHtml(String(s.plan_count))} plans)`)
@@ -1830,13 +2104,18 @@
       const res = await invokeAdminAction({ action: "sync_data_catalog" });
       await loadExamStoreAdmin();
       renderDataSyncSummary(res);
+      const insertedCount = Number(res.inserted_count || 0);
+      const updatedCount = Number(res.updated_count || 0);
+      const conflictCount = Number(res.conflict_count || 0);
       const deactivatedCount = Number(res.deactivated_count || 0);
       const missingCount = Array.isArray(res.missing_from_provider) ? res.missing_from_provider.length : 0;
       const errCount = Array.isArray(res.network_errors) ? res.network_errors.length : 0;
+      const ambiguousCount = Array.isArray(res.ambiguous_services) ? res.ambiguous_services.length : 0;
       const unsupportedCount = Array.isArray(res.unsupported_services) ? res.unsupported_services.length : 0;
+      const hasIssues = errCount > 0 || conflictCount > 0 || ambiguousCount > 0;
       setProductStatusMessage(
-        `Sync complete: ${Number(res.updated_count || 0)} updated, ${Number(res.inserted_count || 0)} new (inactive), ${deactivatedCount} deactivated${missingCount ? `, ${missingCount} missing` : ""}${unsupportedCount ? `, ${unsupportedCount} unsupported` : ""}${errCount ? `, ${errCount} errors` : ""}.`,
-        errCount > 0
+        `${hasIssues ? "Sync finished with warnings/errors" : "Sync complete"}: ${insertedCount} inserted, ${updatedCount} updated, ${conflictCount} conflicts, ${deactivatedCount} deactivated${missingCount ? `, ${missingCount} missing` : ""}${unsupportedCount ? `, ${unsupportedCount} unsupported` : ""}${errCount ? `, ${errCount} errors` : ""}.`,
+        hasIssues
       );
     } catch (err) {
       setProductStatusMessage(err?.message || "Could not sync VTUGATE Data Catalogue.", true);
@@ -1901,6 +2180,9 @@
     nextLogsPage,
     prevLogsPage,
     renderProducts: renderProductsTable,
+    renderConflicts: renderConflictsTable,
+    reviewVtugateDataPlan,
+    resolveVtugateConflict,
     checkDataCatalogue,
     copyCatalogueDiagnosticJson,
     syncDataCatalog,
