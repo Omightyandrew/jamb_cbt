@@ -2015,7 +2015,7 @@ Reports are calculated from your existing Supabase tables.
   </div>
 
   <h4 style="margin:0 0 10px;font-size:14px;">Products, Pricing &amp; VTUGATE Mappings</h4>
-  <div class="subscription-toolbar" style="grid-template-columns:1fr auto;margin-bottom:10px;">
+  <div class="subscription-toolbar" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:10px;">
     <select id="storeProductFilter" onchange="window.examStoreAdmin?.renderProducts?.()">
       <option value="">All Categories</option>
       <option value="exam">JAMB, WAEC &amp; Bundles</option>
@@ -2026,9 +2026,17 @@ Reports are calculated from your existing Supabase tables.
       <option value="data:glo">Data Bundles — Glo</option>
       <option value="data:etisalat">Data Bundles — 9mobile</option>
     </select>
+    <select id="storeDataTypeFilter" onchange="window.examStoreAdmin?.renderProducts?.()">
+      <option value="">All Data Types (SME / Corp / Gifting)</option>
+      <option value="sme">Data Type: SME</option>
+      <option value="corporate">Data Type: Corporate</option>
+      <option value="gifting">Data Type: Gifting</option>
+      <option value="unclassified">Data Type: Unclassified / Legacy</option>
+    </select>
     <button type="button" id="syncDataCatalogBtn" onclick="window.examStoreAdmin?.syncDataCatalog?.()">↻ Sync VTUGATE Data Catalogue</button>
   </div>
-  <p id="examStoreProductStatusMsg" style="margin:0 0 10px;font-size:12px;font-weight:700;"></p>
+  <p id="examStoreProductStatusMsg" style="margin:0 0 8px;font-size:12px;font-weight:700;"></p>
+  <div id="storeDataSyncSummary" style="display:none;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid #d1fae5;background:#f8fafc;font-size:12px;line-height:1.5;"></div>
   <div class="payment-table-wrap" style="margin-bottom:18px;">
     <table class="payment-table">
       <thead>
@@ -10161,7 +10169,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261220-wallet4"></script>
+<script src="admin-store.js?v=20261222-datacat1"></script>
 
 </body>
 </html>

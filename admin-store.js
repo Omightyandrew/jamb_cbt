@@ -385,7 +385,17 @@
     }
 
     const filterVal = String(document.getElementById("storeProductFilter")?.value || "").trim();
+    const dataTypeFilter = String(document.getElementById("storeDataTypeFilter")?.value || "").trim().toLowerCase();
     const visibleProducts = storeState.products.filter((p) => {
+      if (dataTypeFilter) {
+        if (!isDataBundleProduct(p)) return false;
+        const rowType = String(p.admin_config?.vtugate_data_type || "").trim().toLowerCase();
+        if (dataTypeFilter === "unclassified") {
+          if (rowType) return false;
+        } else if (rowType !== dataTypeFilter) {
+          return false;
+        }
+      }
       if (!filterVal) return true;
       if (filterVal === "exam") {
         return !isAirtimeProduct(p) && !isDataBundleProduct(p);
@@ -425,11 +435,38 @@
                 (markupType === "percent"
                   ? Math.round((costKobo * rawMarkupVal) / 100)
                   : Math.round(rawMarkupVal));
-          const metaParts = [p.data_network?.toUpperCase(), p.data_size_label, p.data_validity_label].filter(Boolean);
+          const marginKobo = autoKobo - costKobo;
+          const marginColor = marginKobo < 0 ? "#b91c1c" : "#047857";
+          const netLabel = p.data_network
+            ? (String(p.data_network).toLowerCase() === "etisalat" ? "9MOBILE" : String(p.data_network).toUpperCase())
+            : "";
+          const rawDataType = String(cfg.vtugate_data_type || "").trim().toLowerCase();
+          const dataTypeLabel =
+            rawDataType === "sme"
+              ? "SME"
+              : rawDataType === "corporate"
+                ? "Corporate"
+                : rawDataType === "gifting"
+                  ? "Gifting"
+                  : rawDataType
+                    ? rawDataType.toUpperCase()
+                    : "Unclassified";
+          const dataTypeStyle =
+            rawDataType === "sme"
+              ? "background:#dbeafe;color:#1d4ed8;"
+              : rawDataType === "corporate"
+                ? "background:#ede9fe;color:#6d28d9;"
+                : rawDataType === "gifting"
+                  ? "background:#dcfce7;color:#15803d;"
+                  : "background:#f1f5f9;color:#475569;";
+          const metaParts = [netLabel, p.data_size_label, p.data_validity_label].filter(Boolean);
           return `
             <tr data-product-row="${escapeHtml(p.id)}" data-product-category="data_bundle">
               <td>
-                <strong>${escapeHtml(p.name)}</strong>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong>${escapeHtml(p.name)}</strong>
+                  <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;${dataTypeStyle}">${escapeHtml(dataTypeLabel)}</span>
+                </div>
                 <div style="font-size:11px;color:#637169;">${escapeHtml(p.slug)}${metaParts.length ? " · " + escapeHtml(metaParts.join(" · ")) : ""}</div>
               </td>
               <td>
@@ -445,6 +482,7 @@
                     <input type="number" min="0" step="0.01" class="store-inp-markup-val" value="${escapeHtml(String(displayMarkupVal))}" style="width:68px;">
                   </div>
                   <div style="font-size:10px;color:#006b40;font-weight:700;">Student Total: ${escapeHtml(formatKobo(autoKobo))}</div>
+                  <div style="font-size:10px;color:${marginColor};font-weight:700;">Expected Margin: ${escapeHtml(formatKobo(marginKobo))}</div>
                 </div>
               </td>
               <td><input type="number" min="0" step="0.01" class="store-inp-cost" value="${escapeHtml(koboToDecimalNaira(costKobo))}" style="width:88px;"></td>
@@ -1069,6 +1107,7 @@
             <td style="font-size:11px;"><strong>${escapeHtml(w.user_id)}</strong></td>
             <td>
               <strong>${escapeHtml(formatKobo(w.balance_kobo))}</strong>
+              <span style="font-size:10px;color:#637169;margin-left:4px;">${w.is_test ? "(Sandbox)" : "(Live)"}</span>
               ${Number(w.outstanding_recovery_kobo || 0) > 0 ? `<div style="font-size:10px;color:#b91c1c;">Recovery: ${escapeHtml(formatKobo(w.outstanding_recovery_kobo))}</div>` : ""}
             </td>
             <td>${vaHtml}</td>
@@ -1599,6 +1638,50 @@
     }
   }
 
+  function renderDataSyncSummary(res) {
+    const box = document.getElementById("storeDataSyncSummary");
+    if (!box) return;
+    const synced = Array.isArray(res?.synced_services) ? res.synced_services : [];
+    const unsupported = Array.isArray(res?.unsupported_services) ? res.unsupported_services : [];
+    const ambiguous = Array.isArray(res?.ambiguous_services) ? res.ambiguous_services : [];
+    const unmatched = Array.isArray(res?.unmatched_categories) ? res.unmatched_categories : [];
+    const errors = Array.isArray(res?.network_errors) ? res.network_errors : [];
+
+    const parts = [];
+    if (synced.length) {
+      const items = synced
+        .map((s) => `${escapeHtml(String(s.network || "").toUpperCase())} ${escapeHtml(String(s.data_type || ""))} (#${escapeHtml(String(s.service_id))}: ${escapeHtml(String(s.plan_count))} plans)`)
+        .join(", ");
+      parts.push(`<div><strong>Synced services:</strong> ${items}</div>`);
+    }
+    if (unmatched.length) {
+      const items = unmatched
+        .map((u) => `${escapeHtml(String(u.network || "").toUpperCase())} ${escapeHtml(String(u.data_type || ""))}`)
+        .join(", ");
+      parts.push(`<div style="color:#475569;"><strong>Unavailable categories at provider:</strong> ${items}</div>`);
+    }
+    if (ambiguous.length) {
+      const items = ambiguous
+        .map((a) => `${escapeHtml(String(a.network || "").toUpperCase())} ${escapeHtml(String(a.data_type || ""))} (services: ${escapeHtml((a.service_ids || []).join(", "))})`)
+        .join("; ");
+      parts.push(`<div style="color:#b45309;"><strong>Ambiguous services (skipped):</strong> ${items}</div>`);
+    }
+    if (unsupported.length) {
+      parts.push(`<div style="color:#b45309;"><strong>Unsupported / unrecognized entries:</strong> ${unsupported.map((e) => escapeHtml(String(e))).join("; ")}</div>`);
+    }
+    if (errors.length) {
+      parts.push(`<div style="color:#b91c1c;"><strong>Sync errors:</strong> ${errors.map((e) => escapeHtml(String(e))).join("; ")}</div>`);
+    }
+
+    if (!parts.length) {
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    box.style.display = "block";
+    box.innerHTML = parts.join("");
+  }
+
   async function syncDataCatalog() {
     const btn = document.getElementById("syncDataCatalogBtn");
     const prevLabel = btn ? btn.textContent : "↻ Sync VTUGATE Data Catalogue";
@@ -1610,10 +1693,13 @@
     try {
       const res = await invokeAdminAction({ action: "sync_data_catalog" });
       await loadExamStoreAdmin();
+      renderDataSyncSummary(res);
+      const deactivatedCount = Number(res.deactivated_count || 0);
       const missingCount = Array.isArray(res.missing_from_provider) ? res.missing_from_provider.length : 0;
       const errCount = Array.isArray(res.network_errors) ? res.network_errors.length : 0;
+      const unsupportedCount = Array.isArray(res.unsupported_services) ? res.unsupported_services.length : 0;
       setProductStatusMessage(
-        `Sync complete: ${Number(res.updated_count || 0)} updated, ${Number(res.inserted_count || 0)} new (inactive), ${missingCount} missing from provider${errCount ? `, ${errCount} network errors` : ""}.`,
+        `Sync complete: ${Number(res.updated_count || 0)} updated, ${Number(res.inserted_count || 0)} new (inactive), ${deactivatedCount} deactivated${missingCount ? `, ${missingCount} missing` : ""}${unsupportedCount ? `, ${unsupportedCount} unsupported` : ""}${errCount ? `, ${errCount} errors` : ""}.`,
         errCount > 0
       );
     } catch (err) {
