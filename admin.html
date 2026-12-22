@@ -2033,10 +2033,12 @@ Reports are calculated from your existing Supabase tables.
       <option value="gifting">Data Type: Gifting</option>
       <option value="unclassified">Data Type: Unclassified / Legacy</option>
     </select>
+    <button type="button" id="checkDataCatalogBtn" onclick="window.examStoreAdmin?.checkDataCatalogue?.()" style="background:#0f172a;">Inspect VTUGATE Catalogue</button>
     <button type="button" id="syncDataCatalogBtn" onclick="window.examStoreAdmin?.syncDataCatalog?.()">↻ Sync VTUGATE Data Catalogue</button>
   </div>
   <p id="examStoreProductStatusMsg" style="margin:0 0 8px;font-size:12px;font-weight:700;"></p>
   <div id="storeDataSyncSummary" style="display:none;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid #d1fae5;background:#f8fafc;font-size:12px;line-height:1.5;"></div>
+  <div id="storeDataCatalogueInspector" style="display:none;margin:0 0 14px;padding:12px;border-radius:10px;border:1px solid #cbd5e1;background:#ffffff;font-size:12px;line-height:1.5;"></div>
   <div class="payment-table-wrap" style="margin-bottom:18px;">
     <table class="payment-table">
       <thead>
@@ -10169,7 +10171,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261222-datacat1"></script>
+<script src="admin-store.js?v=20261222-datacat2"></script>
 
 </body>
 </html>

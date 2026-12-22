@@ -1638,6 +1638,8 @@
     }
   }
 
+  let lastCatalogueDiagnostic = null;
+
   function renderDataSyncSummary(res) {
     const box = document.getElementById("storeDataSyncSummary");
     if (!box) return;
@@ -1680,6 +1682,140 @@
     }
     box.style.display = "block";
     box.innerHTML = parts.join("");
+  }
+
+  function renderCatalogueInspector(res) {
+    const box = document.getElementById("storeDataCatalogueInspector");
+    if (!box) return;
+    const services = Array.isArray(res?.services) ? res.services : [];
+    const totalPlans = services.reduce(
+      (sum, svc) => sum + (Array.isArray(svc?.plans) ? svc.plans.length : Number(svc?.plan_count || 0)),
+      0
+    );
+
+    const servicesHtml = services.length
+      ? services
+          .map((svc) => {
+            const rawType = svc?.metadata?.data_type ?? svc?.metadata?.bundle_type ?? svc?.metadata?.type ?? "(none)";
+            const net = svc?.metadata?.network_name ?? svc?.network ?? "(unknown)";
+            const plans = Array.isArray(svc?.plans) ? svc.plans : [];
+            const metaJson = escapeHtml(JSON.stringify(svc?.metadata || {}));
+            const errHtml = svc?.fetch_ok === false
+              ? `<div style="color:#b91c1c;margin-top:4px;"><strong>Fetch error (HTTP ${escapeHtml(String(svc?.upstream_status ?? "?"))}):</strong> ${escapeHtml(String(svc?.error_message || "Failed to fetch plans"))}</div>`
+              : "";
+            const plansRows = plans.length
+              ? plans
+                  .map(
+                    (pl) => `
+                    <tr>
+                      <td><code>${escapeHtml(String(pl?.code ?? ""))}</code></td>
+                      <td>${escapeHtml(String(pl?.name ?? ""))}</td>
+                      <td>${escapeHtml(String(pl?.price ?? ""))}</td>
+                      <td>${escapeHtml(String(pl?.category ?? "—"))}</td>
+                      <td>${escapeHtml(String(pl?.validity ?? "—"))}</td>
+                      <td>${escapeHtml(String(pl?.status ?? "—"))}</td>
+                    </tr>`
+                  )
+                  .join("")
+              : `<tr><td colspan="6" style="color:#64748b;">No plans returned for this service.</td></tr>`;
+
+            return `
+              <details style="border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin-top:8px;background:#f8fafc;">
+                <summary style="cursor:pointer;font-weight:700;color:#0f172a;">
+                  Service #${escapeHtml(String(svc?.service_id ?? "?"))} · ${escapeHtml(String(net))} · data_type: <code>${escapeHtml(String(rawType))}</code> · ${escapeHtml(String(plans.length))} plans
+                  ${svc?.service_name ? ` — ${escapeHtml(String(svc.service_name))}` : ""}
+                </summary>
+                <div style="margin-top:6px;font-size:11px;color:#475569;word-break:break-word;">
+                  <strong>Metadata:</strong> <code>${metaJson}</code>
+                </div>
+                ${errHtml}
+                <div class="payment-table-wrap" style="margin-top:8px;max-height:320px;overflow:auto;">
+                  <table class="payment-table" style="font-size:11px;">
+                    <thead>
+                      <tr>
+                        <th>Plan Code</th>
+                        <th>Plan Name</th>
+                        <th>Provider Price</th>
+                        <th>Category</th>
+                        <th>Validity</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>${plansRows}</tbody>
+                  </table>
+                </div>
+              </details>
+            `;
+          })
+          .join("")
+      : `<div style="color:#64748b;margin-top:6px;">No Data services returned.</div>`;
+
+    box.style.display = "block";
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div>
+          <strong>Live VTUGATE Catalogue Diagnostic (Read-Only)</strong>
+          <span style="color:#475569;"> · ${escapeHtml(String(services.length))} services · ${escapeHtml(String(totalPlans))} total plans</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="payment-action" id="copyCatalogueDiagnosticBtn" onclick="window.examStoreAdmin?.copyCatalogueDiagnosticJson?.()">Copy JSON</button>
+          <button type="button" class="payment-action" style="background:#475569!important;" onclick="document.getElementById('storeDataCatalogueInspector').style.display='none'">Close</button>
+        </div>
+      </div>
+      ${servicesHtml}
+    `;
+  }
+
+  async function copyCatalogueDiagnosticJson() {
+    if (!lastCatalogueDiagnostic) {
+      setProductStatusMessage("Run Inspect VTUGATE Catalogue first.", true);
+      return;
+    }
+    const text = JSON.stringify(lastCatalogueDiagnostic, null, 2);
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      setProductStatusMessage("Copied VTUGATE diagnostic JSON to clipboard.");
+    } catch (_) {
+      setProductStatusMessage("Could not copy diagnostic JSON automatically.", true);
+    }
+  }
+
+  async function checkDataCatalogue() {
+    const btn = document.getElementById("checkDataCatalogBtn");
+    const prevLabel = btn ? btn.textContent : "Inspect VTUGATE Catalogue";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Inspecting...";
+    }
+    setProductStatusMessage("Inspecting VTUGATE Data Catalogue (read-only)...");
+    try {
+      const res = await invokeAdminAction({ action: "check_data_catalogue" });
+      lastCatalogueDiagnostic = res;
+      renderCatalogueInspector(res);
+      const svcCount = Array.isArray(res?.services) ? res.services.length : 0;
+      const planCount = Array.isArray(res?.services)
+        ? res.services.reduce((sum, s) => sum + (Array.isArray(s?.plans) ? s.plans.length : 0), 0)
+        : 0;
+      setProductStatusMessage(`Read-only inspection complete: ${svcCount} services, ${planCount} plans returned.`);
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not inspect VTUGATE Data Catalogue.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
   }
 
   async function syncDataCatalog() {
@@ -1765,6 +1901,8 @@
     nextLogsPage,
     prevLogsPage,
     renderProducts: renderProductsTable,
+    checkDataCatalogue,
+    copyCatalogueDiagnosticJson,
     syncDataCatalog,
     renderOrders: renderOrdersTable,
     renderWallets: renderWalletsTable,
