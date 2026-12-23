@@ -1,7 +1,7 @@
 {
   "name": "ExamPilot",
   "short_name": "ExamPilot",
-  "description": "Prepare for JAMB, WAEC and NECO with CBT practice, mock exams, answers and explanations on ExamPilot.",
+  "description": "Prepare for JAMB (UTME), WAEC (WASSCE), NECO (SSCE), and NABTEB (NBC/NTC) with CBT practice, timed mock exams, Daily Challenge, AI Tutor, explanations, and JAMB syllabus resources on ExamPilot.",
   "start_url": "./student.html",
   "scope": "./",
   "display": "standalone",

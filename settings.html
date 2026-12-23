@@ -259,6 +259,17 @@
       <div id="payoutHistoryList" style="font-size:13px;color:var(--muted);">Checking payouts...</div>
     </div>
   </section>
+
+  <section class="card page-section" data-page-section="settings" id="aboutExamPilotSection">
+    <h2>About ExamPilot &amp; App Updates</h2>
+    <p class="sub">Prepare for JAMB (UTME), WAEC (WASSCE), NECO (SSCE), and NABTEB (NBC/NTC) with CBT practice questions, answers and explanations, timed mock exams, Daily Challenge, AI Tutor, JAMB syllabus resources, performance tracking, referrals, and Premium subscriptions. Student digital services (JAMB ePIN, WAEC &amp; NABTEB PINs, Airtime, Data bundles, and Wallet) are integrated and subject to Store activation.</p>
+    <div style="font-size:13px;margin:8px 0 12px;"><strong>Installed Version:</strong> <span id="appUpdaterInstalledVersion">Web / Not in Android app</span></div>
+    <div class="actions">
+      <button class="btn secondary" id="checkUpdatesBtn" type="button" onclick="window.ExamPilotUpdater?.checkForUpdates?.({ interactive: true })">Check for Updates</button>
+      <span id="appUpdaterStatusMsg" class="message"></span>
+    </div>
+    <div id="appUpdaterActionBox" style="margin-top:12px;"></div>
+  </section>
 </main>
 <script>
 function openSupportMail(){
@@ -665,4 +676,5 @@ loadSettings().then(() => {
     <script src="push-config.js"></script>
     <script src="push-notifications.js"></script>
     <script src="pwa-register.js"></script>
+    <script src="app-updater.js" defer></script>
 </body></html>
