@@ -57,11 +57,14 @@
   ];
 
   var exploreNavigation = [
+    ["About ExamPilot", "/about/", "book"],
+    ["FAQ", "/faq/", "lightbulb"],
     ["Articles & Resources", "/articles/", "article"],
     ["Exam Tips & Guides", "/how-to-prepare-for-jamb/", "lightbulb"]
   ];
 
   var servicesNavigation = [
+    ["Store Overview", "/store/", "ticket"],
     ["Airtime Recharge", "/airtime-recharge/", "phone"],
     ["Data Bundles", "/data-bundles/", "wifi"],
     ["WAEC Result Checker PIN", "/waec-result-checker-pin/", "ticket"],
@@ -71,6 +74,9 @@
 
   var desktopNavigation = [
     ["Home", "/", "home"],
+    ["About", "/about/", "book"],
+    ["Store", "/store/", "ticket"],
+    ["FAQ", "/faq/", "lightbulb"],
     ["JAMB", "/jamb/", "book"],
     ["WAEC", "/waec/", "book"],
     ["NECO", "/neco/", "book"],
@@ -542,23 +548,28 @@
               '<li><a href="/novels/">Literature Library</a></li>' +
             "</ul></div>" +
             '<div><h2>Services</h2><ul>' +
+              '<li><a href="/store/">Store Overview</a></li>' +
               '<li><a href="/airtime-recharge/">Airtime Recharge</a></li>' +
               '<li><a href="/data-bundles/">Data Bundles</a></li>' +
               '<li><a href="/waec-result-checker-pin/">WAEC Result Checker PIN</a></li>' +
               '<li><a href="/jamb-epin/">JAMB ePIN</a></li>' +
               '<li><a href="/nabteb-pin/">NABTEB PIN</a></li>' +
-            "</ul><h2>Resources</h2><ul>" +
+            "</ul><h2>Resources &amp; Legal</h2><ul>" +
+              '<li><a href="/about/">About ExamPilot</a></li>' +
+              '<li><a href="/faq/">FAQ</a></li>' +
               '<li><a href="/jamb/cbt/">JAMB CBT Practice</a></li>' +
               '<li><a href="/jamb/syllabus/">JAMB Syllabus</a></li>' +
               '<li><a href="/jamb/practice-questions/">Practice Questions</a></li>' +
               '<li><a href="/jamb/brochure/">Brochure &amp; Courses</a></li>' +
               '<li><a href="/student.html">Sign In</a></li>' +
               '<li><a href="/student.html#register">Register</a></li>' +
-              '<li><a href="/terms.html">Terms &amp; Policies</a></li>' +
+              '<li><a href="/privacy/">Privacy Policy</a></li>' +
+              '<li><a href="/refund-policy/">Refund Policy</a></li>' +
+              '<li><a href="/terms.html">Terms &amp; Conditions</a></li>' +
               '<li><a href="mailto:support@exampilot.com.ng">Support &amp; Contact</a></li>' +
             "</ul></div>" +
           "</div>" +
-          '<div class="seo-footer__bottom"><span>© ' + new Date().getFullYear() + ' ExamPilot · <a href="/terms.html" style="color:inherit;text-decoration:underline;">Terms &amp; Policies</a> · <a href="mailto:support@exampilot.com.ng" style="color:inherit;text-decoration:underline;">support@exampilot.com.ng</a></span><span>Study smarter. Prepare with purpose.</span></div>' +
+          '<div class="seo-footer__bottom"><span>© ' + new Date().getFullYear() + ' ExamPilot · <a href="/about/" style="color:inherit;text-decoration:underline;">About</a> · <a href="/faq/" style="color:inherit;text-decoration:underline;">FAQ</a> · <a href="/privacy/" style="color:inherit;text-decoration:underline;">Privacy</a> · <a href="/refund-policy/" style="color:inherit;text-decoration:underline;">Refund Policy</a> · <a href="/terms.html" style="color:inherit;text-decoration:underline;">Terms</a> · <a href="mailto:support@exampilot.com.ng" style="color:inherit;text-decoration:underline;">support@exampilot.com.ng</a></span><span>Study smarter. Prepare with purpose.</span></div>' +
         "</div>" +
       "</footer>";
   }
