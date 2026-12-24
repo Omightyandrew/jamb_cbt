@@ -2447,22 +2447,65 @@
       btn.disabled = true;
       btn.textContent = "Syncing...";
     }
-    setProductStatusMessage("Syncing Data Bundle catalogue from VTUGATE...");
+    setProductStatusMessage("Discovering VTUGATE Data Bundle services...");
     try {
-      const res = await invokeAdminAction({ action: "sync_data_catalog" });
+      const discovery = await invokeAdminAction({ action: "sync_data_catalog", discover_only: true });
+      const servicesToSync = Array.isArray(discovery?.services_to_sync) ? discovery.services_to_sync : [];
+      const aggregated = {
+        synced_at: new Date().toISOString(),
+        inserted_count: 0,
+        updated_count: 0,
+        conflict_count: 0,
+        deactivated_count: 0,
+        synced_services: [],
+        unsupported_services: Array.isArray(discovery?.unsupported_services) ? discovery.unsupported_services : [],
+        ambiguous_services: Array.isArray(discovery?.ambiguous_services) ? discovery.ambiguous_services : [],
+        unmatched_categories: Array.isArray(discovery?.unmatched_categories) ? discovery.unmatched_categories : [],
+        network_errors: Array.isArray(discovery?.network_errors) ? [...discovery.network_errors] : [],
+      };
+
+      for (let idx = 0; idx < servicesToSync.length; idx++) {
+        const svc = servicesToSync[idx];
+        const label = `${String(svc?.network || "").toUpperCase()} ${String(svc?.data_type || "")} (#${svc?.service_id})`;
+        if (btn) {
+          btn.textContent = `Syncing ${idx + 1}/${servicesToSync.length}...`;
+        }
+        setProductStatusMessage(`Syncing service ${idx + 1} of ${servicesToSync.length}: ${label}...`);
+        try {
+          const stepRes = await invokeAdminAction({
+            action: "sync_data_catalog",
+            target_service_id: Number(svc.service_id),
+          });
+          aggregated.inserted_count += Number(stepRes?.inserted_count || 0);
+          aggregated.updated_count += Number(stepRes?.updated_count || 0);
+          aggregated.conflict_count += Number(stepRes?.conflict_count || 0);
+          aggregated.deactivated_count += Number(stepRes?.deactivated_count || 0);
+          if (Array.isArray(stepRes?.synced_services)) {
+            aggregated.synced_services.push(...stepRes.synced_services);
+          }
+          if (Array.isArray(stepRes?.network_errors) && stepRes.network_errors.length > 0) {
+            aggregated.network_errors.push(...stepRes.network_errors);
+          }
+          if (stepRes?.synced_at) {
+            aggregated.synced_at = stepRes.synced_at;
+          }
+        } catch (svcErr) {
+          aggregated.network_errors.push(`${label}: ${svcErr?.message || "sync failed"}`);
+        }
+      }
+
       await loadExamStoreAdmin();
-      renderDataSyncSummary(res);
-      const insertedCount = Number(res.inserted_count || 0);
-      const updatedCount = Number(res.updated_count || 0);
-      const conflictCount = Number(res.conflict_count || 0);
-      const deactivatedCount = Number(res.deactivated_count || 0);
-      const missingCount = Array.isArray(res.missing_from_provider) ? res.missing_from_provider.length : 0;
-      const errCount = Array.isArray(res.network_errors) ? res.network_errors.length : 0;
-      const ambiguousCount = Array.isArray(res.ambiguous_services) ? res.ambiguous_services.length : 0;
-      const unsupportedCount = Array.isArray(res.unsupported_services) ? res.unsupported_services.length : 0;
+      renderDataSyncSummary(aggregated);
+      const insertedCount = aggregated.inserted_count;
+      const updatedCount = aggregated.updated_count;
+      const conflictCount = aggregated.conflict_count;
+      const deactivatedCount = aggregated.deactivated_count;
+      const errCount = aggregated.network_errors.length;
+      const ambiguousCount = aggregated.ambiguous_services.length;
+      const unsupportedCount = aggregated.unsupported_services.length;
       const hasIssues = errCount > 0 || conflictCount > 0 || ambiguousCount > 0;
       setProductStatusMessage(
-        `${hasIssues ? "Sync finished with warnings/errors" : "Sync complete"}: ${insertedCount} inserted, ${updatedCount} updated, ${conflictCount} conflicts, ${deactivatedCount} deactivated${missingCount ? `, ${missingCount} missing` : ""}${unsupportedCount ? `, ${unsupportedCount} unsupported` : ""}${errCount ? `, ${errCount} errors` : ""}.`,
+        `${hasIssues ? "Sync finished with warnings/errors" : "Sync complete"} (${aggregated.synced_services.length}/${servicesToSync.length} services): ${insertedCount} inserted, ${updatedCount} updated, ${conflictCount} conflicts, ${deactivatedCount} deactivated${unsupportedCount ? `, ${unsupportedCount} unsupported` : ""}${errCount ? `, ${errCount} errors` : ""}.`,
         hasIssues
       );
     } catch (err) {
