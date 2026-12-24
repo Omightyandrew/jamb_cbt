@@ -2403,6 +2403,97 @@
     }
   }
 
+  async function repriceVtugateZeroMarkupPreview() {
+    setProductStatusMessage("Fetching live VTUGATE production catalogue for zero-markup reprice & activation preview...");
+    try {
+      const res = await invokeAdminAction({ action: "reprice_vtugate_zero_markup", apply: false });
+      const plans = Array.isArray(res?.plans) ? res.plans : [];
+      const eligibleAuto = plans.filter((p) => p?.outcome === "eligible_auto_activate");
+      const rejected = plans.filter((p) => p?.outcome === "rejected");
+      const existingNonCompliant = Array.isArray(res?.existing_active_non_compliant) ? res.existing_active_non_compliant : [];
+      const target = document.getElementById("storeDataCatalogueInspector");
+      if (target) {
+        const renderRows = (list) => list.slice(0, 200).map((p) => `
+          <tr>
+            <td>${escapeHtml(String(p.network || ""))}</td>
+            <td>${escapeHtml(String(p.data_type || ""))}</td>
+            <td>${escapeHtml(String(p.verified_service_id || ""))}</td>
+            <td>${escapeHtml(String(p.plan_code || ""))}</td>
+            <td>${escapeHtml(String(p.name || ""))}</td>
+            <td>${escapeHtml(formatKobo(Number(p.live_provider_cost_kobo || 0)))}</td>
+            <td>${escapeHtml(formatKobo(Number(p.proposed_selling_price_kobo || 0)))}</td>
+            <td>${escapeHtml(String(p.outcome || ""))}</td>
+            <td>${escapeHtml(String(p.reason || ""))}</td>
+          </tr>
+        `).join("");
+        const nonCompliantRows = existingNonCompliant.slice(0, 100).map((row) => `
+          <tr>
+            <td>${escapeHtml(String(row.network || ""))}</td>
+            <td>${escapeHtml(String(row.vtugate_service_id || ""))}</td>
+            <td>${escapeHtml(String(row.vtugate_plan_code || ""))}</td>
+            <td>${escapeHtml(String(row.name || ""))}</td>
+            <td>${escapeHtml(formatKobo(Number(row.provider_cost_kobo || 0)))}</td>
+            <td>${escapeHtml(formatKobo(Number(row.selling_price_kobo || 0)))}</td>
+            <td>${escapeHtml(Array.isArray(row.reasons) ? row.reasons.join(", ") : String(row.reasons || ""))}</td>
+          </tr>
+        `).join("");
+        target.style.display = "block";
+        target.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;">
+            <strong>VTUGATE Zero-Markup Reprice &amp; Activation Preview</strong>
+            <span>${Number(res?.total_inspected || plans.length)} inspected · ${eligibleAuto.length} eligible · ${rejected.length} rejected · ${existingNonCompliant.length} active non-compliant</span>
+          </div>
+          <div style="margin:8px 0;">
+            <button type="button" id="applyVtugateZeroMarkupRepriceBtn" class="payment-action" style="background:#15803d!important;" ${eligibleAuto.length === 0 ? "disabled" : ""}>Reprice &amp; Activate ${eligibleAuto.length} Eligible Plans</button>
+          </div>
+          <h4 style="margin:8px 0 4px;">Eligible for Automatic Activation (${eligibleAuto.length})</h4>
+          <div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr><th>Network</th><th>Type</th><th>SID</th><th>Code</th><th>Plan</th><th>Provider Cost</th><th>Proposed Selling Price</th><th>Status</th><th>Reason</th></tr></thead><tbody>${renderRows(eligibleAuto) || '<tr><td colspan="9">None</td></tr>'}</tbody></table></div>
+          <h4 style="margin:8px 0 4px;">Rejected (${rejected.length})</h4>
+          <div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr><th>Network</th><th>Type</th><th>SID</th><th>Code</th><th>Plan</th><th>Provider Cost</th><th>Proposed Selling Price</th><th>Status</th><th>Reason</th></tr></thead><tbody>${renderRows(rejected) || '<tr><td colspan="9">None</td></tr>'}</tbody></table></div>
+          <h4 style="margin:8px 0 4px;">Existing Active but Non-Compliant (${existingNonCompliant.length})</h4>
+          <div style="overflow:auto;"><table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr><th>Network</th><th>Service ID</th><th>Plan Code</th><th>Plan</th><th>Provider Cost</th><th>Current Selling Price</th><th>Reasons</th></tr></thead><tbody>${nonCompliantRows || '<tr><td colspan="7">None</td></tr>'}</tbody></table></div>
+        `;
+        document.getElementById("applyVtugateZeroMarkupRepriceBtn")?.addEventListener("click", () => {
+          applyVtugateZeroMarkupReprice();
+        });
+      }
+      setProductStatusMessage(
+        `Zero-markup preview: ${Number(res?.total_inspected || plans.length)} inspected, ${eligibleAuto.length} eligible for automatic activation, ${rejected.length} rejected, ${existingNonCompliant.length} active non-compliant. No records were changed.`,
+        rejected.length > 0 || existingNonCompliant.length > 0
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not preview zero-markup reprice.", true);
+    }
+  }
+
+  async function applyVtugateZeroMarkupReprice() {
+    if (!window.confirm(
+      "Reprice and automatically activate all verified VTUGATE Data Bundle plans at exact live provider cost (zero markup)?\n\nRejected, stale, conflicted, legacy, excluded, and conflicting manual-override plans will remain untouched."
+    )) {
+      setProductStatusMessage("Zero-markup reprice & activation cancelled.");
+      return;
+    }
+    setProductStatusMessage("Re-fetching live VTUGATE catalogue and activating verified plans...");
+    try {
+      const res = await invokeAdminAction({ action: "reprice_vtugate_zero_markup", apply: true });
+      await loadExamStoreAdmin();
+      const activated = Number(res?.activated_count || 0);
+      const skipped = Number(res?.skipped_count || 0);
+      const failed = Number(res?.failed_count || 0);
+      const failures = (Array.isArray(res?.plans) ? res.plans : [])
+        .filter((p) => p?.outcome === "failed")
+        .slice(0, 5)
+        .map((p) => `${p.plan_code || p.product_id}: ${p.reason || "failed"}`)
+        .join("; ");
+      setProductStatusMessage(
+        `${failed > 0 ? "Zero-markup activation finished with failures" : "Zero-markup activation complete"} (Batch ${String(res?.batch_id || "").slice(0, 8)}): ${activated} activated, ${skipped} skipped, ${failed} failed.${failures ? ` Failures: ${failures}` : ""}`,
+        skipped > 0 || failed > 0
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not apply zero-markup reprice.", true);
+    }
+  }
+
   async function applyVtugateBulkActivation() {
     if (!window.confirm(
       `Activate all valid production VTUGATE Data Bundle plans at exact provider prices?\n\nThis will set markup to zero for all eligible plans and leave invalid plans inactive.`
@@ -2577,6 +2668,8 @@
     checkDataCatalogue,
     copyCatalogueDiagnosticJson,
     previewVtugateBulkActivation,
+    repriceVtugateZeroMarkupPreview,
+    applyVtugateZeroMarkupReprice,
     applyVtugateBulkActivation,
     syncDataCatalog,
     renderOrders: renderOrdersTable,
