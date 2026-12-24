@@ -411,8 +411,8 @@
     if (!Number.isInteger(costKobo) || costKobo <= 0) {
       return { allowed: false, reason: "Provider cost must be greater than ₦0." };
     }
-    if (!Number.isFinite(retailKobo) || retailKobo <= costKobo) {
-      return { allowed: false, reason: "Selling price must be strictly greater than provider cost." };
+    if (!Number.isFinite(retailKobo) || retailKobo < costKobo) {
+      return { allowed: false, reason: "Selling price cannot be below provider cost." };
     }
     return { allowed: true, reason: "" };
   }
@@ -492,7 +492,7 @@
           const displayMarkupVal =
             markupType === "percent" ? rawMarkupVal : koboToDecimalNaira(rawMarkupVal);
           const costKobo = Number(cfg.provider_cost_kobo || 0);
-          const overrideKobo = Number(p.selling_price_kobo || 0);
+          const overrideKobo = Number(cfg.vtugate_manual_override_kobo || 0);
           const autoKobo =
             overrideKobo > 0
               ? overrideKobo
@@ -1590,7 +1590,7 @@
       if (isDataBundleProduct(product)) {
         const cfg = product?.admin_config || {};
         const costKobo = Number(cfg.provider_cost_kobo || 0);
-        const overrideKobo = Number(product?.selling_price_kobo || 0);
+        const overrideKobo = Number(cfg.vtugate_manual_override_kobo || 0);
         const markupType = cfg.markup_type === "percent" ? "percent" : "fixed";
         const markupVal = Number(cfg.markup_value || 0);
         const effectiveKobo =
@@ -1692,6 +1692,7 @@
         provider_cost_kobo: providerCostKobo,
         markup_type: markupType,
         markup_value: markupValue,
+        vtugate_manual_override_kobo: sellingPriceKobo > 0 ? sellingPriceKobo : null,
         is_active: isActive,
       };
     } else if (isAirtime) {
@@ -1915,8 +1916,34 @@
     const ambiguous = Array.isArray(res?.ambiguous_services) ? res.ambiguous_services : [];
     const unmatched = Array.isArray(res?.unmatched_categories) ? res.unmatched_categories : [];
     const errors = Array.isArray(res?.network_errors) ? res.network_errors : [];
+    const syncTime = res?.synced_at || new Date().toISOString();
+    try {
+      if (errors.length === 0) {
+        localStorage.setItem("exampilot_vtugate_last_success_sync", JSON.stringify({
+          at: syncTime,
+          inserted: Number(res?.inserted_count || 0),
+          updated: Number(res?.updated_count || 0),
+          conflicts: Number(res?.conflict_count || 0),
+        }));
+      } else {
+        localStorage.setItem("exampilot_vtugate_last_failed_sync", JSON.stringify({
+          at: syncTime,
+          errors: errors.slice(0, 5),
+        }));
+      }
+    } catch (_) { /* ignore storage errors */ }
 
     const parts = [];
+    try {
+      const lastOk = JSON.parse(localStorage.getItem("exampilot_vtugate_last_success_sync") || "null");
+      const lastErr = JSON.parse(localStorage.getItem("exampilot_vtugate_last_failed_sync") || "null");
+      if (lastOk?.at) {
+        parts.push(`<div style="color:#15803d;"><strong>Last successful sync:</strong> ${escapeHtml(String(lastOk.at))} (${Number(lastOk.inserted || 0)} inserted, ${Number(lastOk.updated || 0)} updated)</div>`);
+      }
+      if (lastErr?.at) {
+        parts.push(`<div style="color:#b91c1c;"><strong>Last failed/partial sync:</strong> ${escapeHtml(String(lastErr.at))} — ${escapeHtml((lastErr.errors || []).join("; "))}</div>`);
+      }
+    } catch (_) { /* ignore storage errors */ }
     const insertedCount = Number(res?.inserted_count || 0);
     const updatedCount = Number(res?.updated_count || 0);
     const conflictCount = Number(res?.conflict_count || 0);
@@ -2092,6 +2119,327 @@
     }
   }
 
+  async function previewVtugateBulkActivation() {
+    const btn = document.getElementById("previewVtugateBulkBtn");
+    const prevLabel = btn ? btn.textContent : "Preview Production Bulk Activation";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Previewing...";
+    }
+    setProductStatusMessage("Re-fetching the authenticated production VTUGATE catalogue for a zero-markup preview...");
+    try {
+      const res = await invokeAdminAction({ action: "preview_vtugate_bulk_activation" });
+      const plans = Array.isArray(res?.plans) ? res.plans : [];
+      const eligible = plans.filter((plan) => plan?.eligible === true);
+      const manualReview = plans.filter((plan) => plan?.eligible !== true && (plan?.requires_manual_review === true || plan?.classification === "manual_review"));
+      const rejected = plans.filter((plan) => plan?.eligible !== true && !(plan?.requires_manual_review === true || plan?.classification === "manual_review"));
+      const existingNonCompliant = Array.isArray(res?.existing_active_non_compliant) ? res.existing_active_non_compliant : [];
+      const beforeCounts = res?.before_counts || {};
+      const afterCounts = res?.after_counts || {};
+      const target = document.getElementById("storeDataCatalogueInspector");
+      if (target) {
+        const planKey = (plan) => `${String(plan.network || "")}:${String(plan.verified_service_id || "")}:${String(plan.plan_code || "")}`;
+        const renderSelectableRows = (list, includeReason, checkboxClass) => list.slice(0, 300).map((plan) => {
+          const key = planKey(plan);
+          const cost = Number(plan.provider_cost_kobo || 0);
+          return `
+          <tr>
+            <td><input type="checkbox" class="${checkboxClass}" data-bulk-plan-key="${escapeHtml(key)}" data-bulk-plan-cost="${cost}" /></td>
+            <td>${escapeHtml(String(plan.network || ""))}</td>
+            <td>${escapeHtml(String(plan.data_type || ""))}</td>
+            <td>${escapeHtml(String(plan.verified_service_id || ""))}</td>
+            <td>${escapeHtml(String(plan.plan_code || ""))}</td>
+            <td>${escapeHtml(String(plan.name || ""))}</td>
+            <td>${escapeHtml(formatKobo(cost))}</td>
+            <td>${escapeHtml(formatKobo(Number(plan.selling_price_kobo || 0)))}</td>
+            ${includeReason ? `<td>${escapeHtml(String(plan.reason || ""))}</td>` : ""}
+          </tr>
+        `;
+        }).join("");
+        const renderRejectedRows = (list) => list.slice(0, 200).map((plan) => `
+          <tr>
+            <td>${escapeHtml(String(plan.network || ""))}</td>
+            <td>${escapeHtml(String(plan.data_type || ""))}</td>
+            <td>${escapeHtml(String(plan.verified_service_id || ""))}</td>
+            <td>${escapeHtml(String(plan.plan_code || ""))}</td>
+            <td>${escapeHtml(String(plan.name || ""))}</td>
+            <td>${escapeHtml(formatKobo(Number(plan.provider_cost_kobo || 0)))}</td>
+            <td>${escapeHtml(formatKobo(Number(plan.selling_price_kobo || 0)))}</td>
+            <td>${escapeHtml(String(plan.reason || ""))}</td>
+          </tr>
+        `).join("");
+        const nonCompliantRows = existingNonCompliant.slice(0, 100).map((row) => `
+          <tr>
+            <td>${escapeHtml(String(row.network || ""))}</td>
+            <td>${escapeHtml(String(row.vtugate_service_id || ""))}</td>
+            <td>${escapeHtml(String(row.vtugate_plan_code || ""))}</td>
+            <td>${escapeHtml(String(row.name || ""))}</td>
+            <td>${escapeHtml(formatKobo(Number(row.provider_cost_kobo || 0)))}</td>
+            <td>${escapeHtml(formatKobo(Number(row.selling_price_kobo || 0)))}</td>
+            <td>${escapeHtml(Array.isArray(row.reasons) ? row.reasons.join(", ") : String(row.reasons || ""))}</td>
+          </tr>
+        `).join("");
+        target.style.display = "block";
+        target.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;">
+            <strong>Production Zero-Markup Bulk Approval Preview</strong>
+            <span>${plans.length} inspected · ${eligible.length} ready · ${manualReview.length} manual review · ${rejected.length} rejected · ${existingNonCompliant.length} active non-compliant</span>
+          </div>
+          <div style="font-size:11px;margin-top:6px;">
+            Before: ${Number(beforeCounts.active_data_bundle_products || 0)} active / ${Number(beforeCounts.inactive_data_bundle_products || 0)} inactive
+            · After (projected): ${Number(afterCounts.active_data_bundle_products || 0)} active / ${Number(afterCounts.inactive_data_bundle_products || 0)} inactive
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;">
+            <button type="button" id="selectAllQualifyingVtugateBtn" class="payment-action">Select All Qualifying Plans</button>
+            <button type="button" id="deselectAllVtugateBtn" class="payment-action" style="background:#475569!important;">Deselect All</button>
+            <span id="vtugateBulkSelectionSummary" style="font-size:12px;font-weight:600;">0 ready selected · Total: ₦0.00</span>
+            <button type="button" id="approveSelectedVtugatePlansBtn" class="payment-action" style="background:#15803d!important;margin-left:auto;" disabled>Approve and Activate Selected Plans</button>
+          </div>
+          <h4 style="margin:10px 0 4px;">Ready for bulk approval (${eligible.length})</h4>
+          <div style="overflow:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:11px;">
+              <thead><tr>
+                <th>Select</th><th>Network</th><th>Type</th><th>Verified SID</th><th>Plan Code</th>
+                <th>Plan</th><th>Provider Price</th><th>Proposed Selling Price</th>
+              </tr></thead>
+              <tbody>${renderSelectableRows(eligible, false, "vtugate-ready-select-cb") || '<tr><td colspan="8">No plans with confirmed provider availability.</td></tr>'}</tbody>
+            </table>
+          </div>
+          <h4 style="margin:14px 0 4px;">Manual review required (${manualReview.length})</h4>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0;padding:8px;border:1px solid #f59e0b;border-radius:6px;background:#fffbeb;">
+            <span id="vtugateManualSelectionSummary" style="font-size:12px;font-weight:600;">0 manual-review selected · Total: ₦0.00</span>
+            <input type="text" id="vtugateManualApprovalNoteInput" placeholder="Required Admin approval note (e.g. Verified live on VTUGATE)" style="flex:1;min-width:220px;padding:4px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:4px;" />
+            <button type="button" id="approveManualReviewVtugatePlansBtn" class="payment-action" style="background:#b45309!important;" disabled>Approve Selected Manual-Review Plans</button>
+          </div>
+          <div style="overflow:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:11px;">
+              <thead><tr>
+                <th>Select</th><th>Network</th><th>Type</th><th>Verified SID</th><th>Plan Code</th>
+                <th>Plan</th><th>Provider Price</th><th>Proposed Selling Price</th><th>Reason</th>
+              </tr></thead>
+              <tbody>${renderSelectableRows(manualReview, true, "vtugate-manual-select-cb") || '<tr><td colspan="9">None</td></tr>'}</tbody>
+            </table>
+          </div>
+          <h4 style="margin:10px 0 4px;">Rejected (${rejected.length})</h4>
+          <div style="overflow:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:11px;">
+              <thead><tr>
+                <th>Network</th><th>Type</th><th>Verified SID</th><th>Plan Code</th>
+                <th>Plan</th><th>Provider Price</th><th>Proposed Selling Price</th><th>Reason</th>
+              </tr></thead>
+              <tbody>${renderRejectedRows(rejected) || '<tr><td colspan="8">None</td></tr>'}</tbody>
+            </table>
+          </div>
+          <h4 style="margin:10px 0 4px;">Already active but non-compliant (${existingNonCompliant.length})</h4>
+          <div style="overflow:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:11px;">
+              <thead><tr>
+                <th>Network</th><th>Service ID</th><th>Plan Code</th>
+                <th>Plan</th><th>Provider Price</th><th>Current Selling Price</th><th>Reasons</th>
+              </tr></thead>
+              <tbody>${nonCompliantRows || '<tr><td colspan="7">None</td></tr>'}</tbody>
+            </table>
+          </div>
+        `;
+
+        const updateSelectionSummary = () => {
+          const readyChecked = Array.from(target.querySelectorAll(".vtugate-ready-select-cb:checked"));
+          const readyTotal = readyChecked.reduce((sum, cb) => sum + Number(cb.dataset.bulkPlanCost || 0), 0);
+          const summaryEl = document.getElementById("vtugateBulkSelectionSummary");
+          const approveBtn = document.getElementById("approveSelectedVtugatePlansBtn");
+          if (summaryEl) {
+            summaryEl.textContent = `${readyChecked.length} ready selected · Total: ${formatKobo(readyTotal)}`;
+          }
+          if (approveBtn) {
+            approveBtn.disabled = readyChecked.length === 0;
+          }
+
+          const manualChecked = Array.from(target.querySelectorAll(".vtugate-manual-select-cb:checked"));
+          const manualTotal = manualChecked.reduce((sum, cb) => sum + Number(cb.dataset.bulkPlanCost || 0), 0);
+          const manualSummaryEl = document.getElementById("vtugateManualSelectionSummary");
+          const manualBtn = document.getElementById("approveManualReviewVtugatePlansBtn");
+          if (manualSummaryEl) {
+            manualSummaryEl.textContent = `${manualChecked.length} manual-review selected · Total: ${formatKobo(manualTotal)}`;
+          }
+          if (manualBtn) {
+            manualBtn.disabled = manualChecked.length === 0;
+          }
+        };
+
+        target.querySelectorAll(".vtugate-ready-select-cb, .vtugate-manual-select-cb").forEach((cb) => {
+          cb.addEventListener("change", updateSelectionSummary);
+        });
+        document.getElementById("selectAllQualifyingVtugateBtn")?.addEventListener("click", () => {
+          target.querySelectorAll(".vtugate-ready-select-cb").forEach((cb) => { cb.checked = true; });
+          updateSelectionSummary();
+        });
+        document.getElementById("deselectAllVtugateBtn")?.addEventListener("click", () => {
+          target.querySelectorAll(".vtugate-ready-select-cb, .vtugate-manual-select-cb").forEach((cb) => { cb.checked = false; });
+          updateSelectionSummary();
+        });
+        document.getElementById("approveSelectedVtugatePlansBtn")?.addEventListener("click", () => {
+          approveSelectedVtugatePlans(target);
+        });
+        document.getElementById("approveManualReviewVtugatePlansBtn")?.addEventListener("click", () => {
+          approveSelectedManualReviewVtugatePlans(target);
+        });
+      }
+      setProductStatusMessage(
+        `Live production preview: ${eligible.length} eligible, ${manualReview.length} manual review, ${rejected.length} rejected, ${existingNonCompliant.length} existing active non-compliant. No records were changed.`,
+        manualReview.length > 0 || rejected.length > 0 || existingNonCompliant.length > 0
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not preview the live VTUGATE catalogue.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function approveSelectedVtugatePlans(container) {
+    const checkboxes = Array.from((container || document).querySelectorAll(".vtugate-ready-select-cb:checked"));
+    const selectedKeys = checkboxes.map((cb) => String(cb.dataset.bulkPlanKey || "").trim()).filter(Boolean);
+    if (selectedKeys.length === 0) {
+      setProductStatusMessage("Select at least one qualifying ready plan before approving.", true);
+      return;
+    }
+    const totalKobo = checkboxes.reduce((sum, cb) => sum + Number(cb.dataset.bulkPlanCost || 0), 0);
+    if (!window.confirm(
+      `Approve and activate ${selectedKeys.length} selected Ready Data Bundle plans?\n\nTotal of selected plan prices: ${formatKobo(totalKobo)} (zero markup).\n\nThe server will re-fetch the live VTUGATE production catalogue and revalidate every plan before activation.`
+    )) {
+      setProductStatusMessage("Bulk approval cancelled.");
+      return;
+    }
+
+    const btn = document.getElementById("approveSelectedVtugatePlansBtn");
+    const prevLabel = btn ? btn.textContent : "Approve and Activate Selected Plans";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Approving & Activating...";
+    }
+    setProductStatusMessage(`Revalidating and approving ${selectedKeys.length} selected ready plans against live VTUGATE...`);
+    try {
+      const res = await invokeAdminAction({
+        action: "bulk_approve_vtugate_data",
+        selected_keys: selectedKeys,
+      });
+      await loadExamStoreAdmin();
+      const activated = Number(res?.activated_count || 0);
+      const inserted = Number(res?.inserted_count || 0);
+      const updated = Number(res?.updated_count || 0);
+      const alreadyActive = Number(res?.already_active_count || 0);
+      const rejected = Number(res?.rejected_count || 0);
+      const rejectedItems = Array.isArray(res?.rejected_items) ? res.rejected_items : [];
+      const rejectedPreview = rejectedItems.slice(0, 5).map((r) => `${r.key || r.plan_code || "unknown"} (${r.reason || "rejected"})`).join("; ");
+      setProductStatusMessage(
+        `${res?.partial_failure ? "Bulk approval finished with partial failures" : "Bulk approval complete"} (Batch ${String(res?.batch_id || "").slice(0, 8)}): ${activated} activated (${inserted} inserted, ${updated} updated, ${alreadyActive} already active), ${rejected} rejected.${rejectedPreview ? ` Rejected: ${rejectedPreview}` : ""}`,
+        rejected > 0 || Boolean(res?.partial_failure)
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not complete bulk approval.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function approveSelectedManualReviewVtugatePlans(container) {
+    const checkboxes = Array.from((container || document).querySelectorAll(".vtugate-manual-select-cb:checked"));
+    const selectedKeys = checkboxes.map((cb) => String(cb.dataset.bulkPlanKey || "").trim()).filter(Boolean);
+    if (selectedKeys.length === 0) {
+      setProductStatusMessage("Select at least one manual-review plan before approving.", true);
+      return;
+    }
+    const approvalNote = String(document.getElementById("vtugateManualApprovalNoteInput")?.value || "").trim();
+    if (!approvalNote) {
+      setProductStatusMessage("An Admin approval note is required before approving manual-review plans.", true);
+      document.getElementById("vtugateManualApprovalNoteInput")?.focus();
+      return;
+    }
+    const totalKobo = checkboxes.reduce((sum, cb) => sum + Number(cb.dataset.bulkPlanCost || 0), 0);
+    if (!window.confirm(
+      `MANUAL-REVIEW CONFIRMATION:\n\nYou are explicitly approving ${selectedKeys.length} manual-review Data Bundle plans whose provider availability is not auto-confirmed.\nTotal of selected plan prices: ${formatKobo(totalKobo)} (zero markup).\nApproval note: "${approvalNote}"\n\nThe server will re-fetch the live VTUGATE production catalogue and revalidate every plan before activation.`
+    )) {
+      setProductStatusMessage("Manual-review bulk approval cancelled.");
+      return;
+    }
+
+    const btn = document.getElementById("approveManualReviewVtugatePlansBtn");
+    const prevLabel = btn ? btn.textContent : "Approve Selected Manual-Review Plans";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Approving Manual-Review Plans...";
+    }
+    setProductStatusMessage(`Revalidating and approving ${selectedKeys.length} manual-review plans against live VTUGATE...`);
+    try {
+      const res = await invokeAdminAction({
+        action: "bulk_approve_vtugate_manual_review",
+        selected_keys: selectedKeys,
+        approval_note: approvalNote,
+      });
+      await loadExamStoreAdmin();
+      const activated = Number(res?.activated_count || 0);
+      const inserted = Number(res?.inserted_count || 0);
+      const updated = Number(res?.updated_count || 0);
+      const alreadyActive = Number(res?.already_active_count || 0);
+      const rejected = Number(res?.rejected_count || 0);
+      const rejectedItems = Array.isArray(res?.rejected_items) ? res.rejected_items : [];
+      const rejectedPreview = rejectedItems.slice(0, 5).map((r) => `${r.key || r.plan_code || "unknown"} (${r.reason || "rejected"})`).join("; ");
+      setProductStatusMessage(
+        `${res?.partial_failure ? "Manual-review bulk approval finished with partial failures" : "Manual-review bulk approval complete"} (Batch ${String(res?.batch_id || "").slice(0, 8)}): ${activated} activated (${inserted} inserted, ${updated} updated, ${alreadyActive} already active), ${rejected} rejected.${rejectedPreview ? ` Rejected: ${rejectedPreview}` : ""}`,
+        rejected > 0 || Boolean(res?.partial_failure)
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not complete manual-review bulk approval.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
+  async function applyVtugateBulkActivation() {
+    if (!window.confirm(
+      `Activate all valid production VTUGATE Data Bundle plans at exact provider prices?\n\nThis will set markup to zero for all eligible plans and leave invalid plans inactive.`
+    )) {
+      setProductStatusMessage("Production bulk activation cancelled.");
+      return;
+    }
+
+    const btn = document.getElementById("applyVtugateBulkBtn");
+    const prevLabel = btn ? btn.textContent : "Activate Verified Production Plans";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Activating...";
+    }
+    setProductStatusMessage("Re-fetching production VTUGATE and activating only freshly verified eligible plans...");
+    try {
+      const res = await invokeAdminAction({ action: "bulk_activate_vtugate_data" });
+      await loadExamStoreAdmin();
+      const activated = Number(res?.activated_count || 0);
+      const inserted = Number(res?.inserted_count || 0);
+      const repriced = Number(res?.repriced_count || 0);
+      const retained = Number(res?.already_active_count || 0);
+      const skipped = Number(res?.skipped_count || 0);
+      setProductStatusMessage(
+        `Production bulk activation complete: ${activated} eligible, ${inserted} inserted, ${repriced} repriced, ${retained} already active and retained, ${skipped} skipped.`,
+        skipped > 0
+      );
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not complete production bulk activation.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
   async function syncDataCatalog() {
     const btn = document.getElementById("syncDataCatalogBtn");
     const prevLabel = btn ? btn.textContent : "↻ Sync VTUGATE Data Catalogue";
@@ -2185,6 +2533,8 @@
     resolveVtugateConflict,
     checkDataCatalogue,
     copyCatalogueDiagnosticJson,
+    previewVtugateBulkActivation,
+    applyVtugateBulkActivation,
     syncDataCatalog,
     renderOrders: renderOrdersTable,
     renderWallets: renderWalletsTable,
