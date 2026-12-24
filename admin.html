@@ -2042,6 +2042,7 @@ Reports are calculated from your existing Supabase tables.
     </select>
     <button type="button" id="checkDataCatalogBtn" onclick="window.examStoreAdmin?.checkDataCatalogue?.()" style="background:#0f172a;">Inspect VTUGATE Catalogue</button>
     <button type="button" id="syncDataCatalogBtn" onclick="window.examStoreAdmin?.syncDataCatalog?.()">↻ Sync VTUGATE Data Catalogue</button>
+    <button type="button" id="previewVtugateBulkBtn" onclick="window.examStoreAdmin?.previewVtugateBulkActivation?.()" style="background:#0369a1;">Preview Production Bulk Activation</button>
   </div>
   <p id="examStoreProductStatusMsg" style="margin:0 0 8px;font-size:12px;font-weight:700;"></p>
   <div id="storeDataSyncSummary" style="display:none;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid #d1fae5;background:#f8fafc;font-size:12px;line-height:1.5;"></div>
@@ -10208,7 +10209,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261222-datacat2"></script>
+<script src="admin-store.js?v=20261224-vtugate-bulk"></script>
 
 </body>
 </html>
