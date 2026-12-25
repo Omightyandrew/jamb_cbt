@@ -2187,6 +2187,117 @@
     }
   }
 
+  function renderEducationCatalogueInspector(res) {
+    const target = document.getElementById("storeDataCatalogueInspector");
+    if (!target) return;
+    const services = Array.isArray(res?.services) ? res.services : [];
+    const examProducts = Array.isArray(res?.exampilot_products) ? res.exampilot_products : [];
+    const rowsHtml = services
+      .map((svc) => {
+        const entries = Array.isArray(svc?.entries) ? svc.entries : [];
+        const mappingStatus = String(svc?.exampilot_mapping_status || "unmapped_unsupported");
+        const mappingBadge =
+          mappingStatus === "mapped"
+            ? '<span class="store-badge ok">Mapped</span>'
+            : mappingStatus === "unavailable_on_exampilot"
+              ? '<span class="store-badge warn">Unavailable on ExamPilot</span>'
+              : '<span class="store-badge warn">Unmapped / Unsupported</span>';
+        if (entries.length === 0) {
+          return `
+            <tr>
+              <td>${escapeHtml(svc?.service_name || "Unknown")}</td>
+              <td><code>${escapeHtml(String(svc?.service_id ?? "—"))}</code></td>
+              <td>—</td>
+              <td>—</td>
+              <td>${mappingBadge} · ${escapeHtml(String(svc?.status || "error"))}: ${escapeHtml(svc?.error || "No entries")}</td>
+              <td>${escapeHtml(svc?.checked_at || "—")}</td>
+            </tr>
+          `;
+        }
+        return entries
+          .map((entry) => {
+            const fieldsSummary = Object.entries(entry?.price_fields_present || {})
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(", ");
+            const priceDisplay = entry?.price_verified && entry?.identified_cost_naira != null
+              ? `₦${Number(entry.identified_cost_naira).toLocaleString("en-NG", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} (${escapeHtml(entry.identified_cost_field || "field")})`
+              : `<span class="store-badge warn">Unverified</span>${fieldsSummary ? ` (${escapeHtml(fieldsSummary)})` : ""}`;
+            return `
+            <tr>
+              <td>${escapeHtml(entry?.name || svc?.service_name || "Unknown")}</td>
+              <td><code>${escapeHtml(String(entry?.service_id ?? svc?.service_id ?? "—"))}</code></td>
+              <td><code>${escapeHtml(String(entry?.product_code || entry?.variation_code || "—"))}</code></td>
+              <td>${priceDisplay}</td>
+              <td>${mappingBadge} · <span class="store-badge ok">${escapeHtml(String(svc?.status || "ok"))}</span></td>
+              <td>${escapeHtml(svc?.checked_at || "—")}</td>
+            </tr>
+          `;
+          })
+          .join("");
+      })
+      .join("");
+
+    const epHtml = examProducts
+      .map((p) => {
+        const adminRow = Array.isArray(p?.exam_store_product_admin) ? p.exam_store_product_admin[0] : p?.exam_store_product_admin;
+        return `<li><strong>${escapeHtml(p?.name || p?.slug)}</strong> (${escapeHtml(p?.category)}) — Service ID: <code>${escapeHtml(String(adminRow?.vtugate_service_id ?? "null"))}</code>, Code: <code>${escapeHtml(String(adminRow?.vtugate_product_code ?? "null"))}</code>, Current Sell: ${escapeHtml(formatKoboToNaira(p?.selling_price_kobo || 0))}</li>`;
+      })
+      .join("");
+
+    target.style.display = "block";
+    target.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <strong>VTUGATE Live Exam PIN Prices (${escapeHtml(String(res?.environment || "unknown").toUpperCase())})</strong>
+        <button type="button" onclick="window.examStoreAdmin?.copyCatalogueDiagnosticJson?.()" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;cursor:pointer;font-size:12px;">Copy Raw JSON</button>
+      </div>
+      <div style="font-size:11px;color:#475569;margin-bottom:8px;">Checked at: ${escapeHtml(res?.checked_at || "—")} · Services returned: ${services.length}</div>
+      <div class="payment-table-wrap" style="margin-bottom:10px;">
+        <table class="payment-table">
+          <thead>
+            <tr>
+              <th>Exam / Variant</th>
+              <th>Service ID</th>
+              <th>Product / Variation Code</th>
+              <th>Exact Provider Price</th>
+              <th>Status</th>
+              <th>Verified At</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml || '<tr><td colspan="6">No education services returned.</td></tr>'}</tbody>
+        </table>
+      </div>
+      <div style="font-size:12px;margin-bottom:8px;"><strong>Existing ExamPilot Exam PIN Products:</strong><ul style="margin:4px 0 0 18px;">${epHtml}</ul></div>
+      <details>
+        <summary style="cursor:pointer;font-weight:700;">Raw Provider Response</summary>
+        <pre style="max-height:260px;overflow:auto;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:8px;font-size:11px;margin-top:6px;">${escapeHtml(JSON.stringify(res, null, 2))}</pre>
+      </details>
+    `;
+  }
+
+  async function checkEducationCatalogue() {
+    const btn = document.getElementById("checkEducationCatalogBtn");
+    const prevLabel = btn ? btn.textContent : "Inspect Exam PIN Prices";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Inspecting...";
+    }
+    setProductStatusMessage("Inspecting live VTUGATE Education / Exam PIN prices (read-only)...");
+    try {
+      const res = await invokeAdminAction({ action: "check_education_catalogue" });
+      lastCatalogueDiagnostic = res;
+      renderEducationCatalogueInspector(res);
+      const svcCount = Array.isArray(res?.services) ? res.services.length : 0;
+      setProductStatusMessage(`Read-only Exam PIN inspection complete (${res?.environment || "unknown"}): ${svcCount} services returned.`);
+    } catch (err) {
+      setProductStatusMessage(err?.message || "Could not inspect VTUGATE Exam PIN prices.", true);
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }
+    }
+  }
+
   async function checkDataCatalogue() {
     const btn = document.getElementById("checkDataCatalogBtn");
     const prevLabel = btn ? btn.textContent : "Inspect VTUGATE Catalogue";
@@ -2761,6 +2872,7 @@
     reviewVtugateDataPlan,
     resolveVtugateConflict,
     checkDataCatalogue,
+    checkEducationCatalogue,
     copyCatalogueDiagnosticJson,
     previewVtugateBulkActivation,
     repriceVtugateZeroMarkupPreview,
