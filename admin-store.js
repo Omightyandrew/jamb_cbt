@@ -2240,7 +2240,7 @@
     const epHtml = examProducts
       .map((p) => {
         const adminRow = Array.isArray(p?.exam_store_product_admin) ? p.exam_store_product_admin[0] : p?.exam_store_product_admin;
-        return `<li><strong>${escapeHtml(p?.name || p?.slug)}</strong> (${escapeHtml(p?.category)}) — Service ID: <code>${escapeHtml(String(adminRow?.vtugate_service_id ?? "null"))}</code>, Code: <code>${escapeHtml(String(adminRow?.vtugate_product_code ?? "null"))}</code>, Current Sell: ${escapeHtml(formatKoboToNaira(p?.selling_price_kobo || 0))}</li>`;
+        return `<li><strong>${escapeHtml(p?.name || p?.slug)}</strong> (${escapeHtml(p?.category)}) — Service ID: <code>${escapeHtml(String(adminRow?.vtugate_service_id ?? "null"))}</code>, Code: <code>${escapeHtml(String(adminRow?.vtugate_product_code ?? "null"))}</code>, Current Sell: ${escapeHtml(formatKobo(p?.selling_price_kobo || 0))}</li>`;
       })
       .join("");
 
