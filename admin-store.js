@@ -1216,14 +1216,24 @@
 
   function renderWalletSummary() {
     const s = storeState.walletSummary || {};
+    const sb = s.sandbox_summary || {};
     const set = (id, text) => {
       const el = document.getElementById(id);
       if (el) el.textContent = text;
     };
     set("walletStatLiability", formatKobo(s.total_balance_kobo || 0));
-    set("walletStatActiveCount", `${Number(s.active_wallets || 0)} active`);
+    const sbWalletCount = Number(sb.active_wallets || 0) + Number(sb.frozen_wallets || 0);
+    const sbWalletNote =
+      sbWalletCount > 0 || Number(sb.total_balance_kobo || 0) > 0
+        ? ` · Sandbox / Historical: ${sbWalletCount} (${formatKobo(sb.total_balance_kobo || 0)})`
+        : "";
+    set("walletStatActiveCount", `${Number(s.active_wallets || 0)} active${sbWalletNote}`);
     set("walletStatCredited", formatKobo(s.total_net_credited_kobo || 0));
-    set("walletStatCreditedCount", `${Number(s.credited_deposits || 0)} deposits`);
+    const sbDepNote =
+      Number(sb.credited_deposits || 0) > 0 || Number(sb.paystack_credited_intents || 0) > 0
+        ? ` · Sandbox: ${Number(sb.credited_deposits || 0)} bank (${formatKobo(sb.total_net_credited_kobo || 0)}), ${Number(sb.paystack_credited_intents || 0)} Paystack (${formatKobo(sb.paystack_credited_kobo || 0)})`
+        : "";
+    set("walletStatCreditedCount", `${Number(s.credited_deposits || 0)} deposits${sbDepNote}`);
     set("walletStatReview", String(Number(s.manual_review_deposits || 0)));
     set("walletStatFrozen", String(Number(s.frozen_wallets || 0)));
     set("walletStatRefunds", String(Number(s.pending_refund_obligations || 0)));
@@ -1255,7 +1265,7 @@
             <td style="font-size:11px;"><strong>${escapeHtml(w.user_id)}</strong></td>
             <td>
               <strong>${escapeHtml(formatKobo(w.balance_kobo))}</strong>
-              <span style="font-size:10px;color:#637169;margin-left:4px;">${w.is_test ? "(Sandbox)" : "(Live)"}</span>
+              <span style="font-size:10px;color:#637169;margin-left:4px;">${w.is_test === true ? "(Sandbox / Historical)" : w.is_test === false ? "(Live)" : "(Unknown)"}</span>
               ${Number(w.outstanding_recovery_kobo || 0) > 0 ? `<div style="font-size:10px;color:#b91c1c;">Recovery: ${escapeHtml(formatKobo(w.outstanding_recovery_kobo))}</div>` : ""}
             </td>
             <td>${vaHtml}</td>
@@ -1306,9 +1316,16 @@
       return;
     }
     tbody.innerHTML = rows
-      .map((d) => `
+      .map((d) => {
+        const envBadge =
+          d.is_test === true || d.is_sandbox === true
+            ? ' <span class="payment-badge pending" title="Confirmed sandbox/test deposit">Sandbox / Historical</span>'
+            : d.is_test === false
+              ? ' <span class="payment-badge active" title="Production deposit">Production</span>'
+              : ' <span class="payment-badge" title="Environment unknown">Unknown</span>';
+        return `
         <tr>
-          <td><strong>${escapeHtml(d.provider_reference)}</strong><div style="font-size:10px;color:#637169;">${escapeHtml(d.provider_payment_id)}</div></td>
+          <td><strong>${escapeHtml(d.provider_reference)}</strong>${envBadge}<div style="font-size:10px;color:#637169;">${escapeHtml(d.provider_payment_id)}</div></td>
           <td style="font-size:11px;">${escapeHtml(d.user_id)}</td>
           <td>
             <strong>Net: ${escapeHtml(formatKobo(d.net_amount_kobo))}</strong>
@@ -1317,7 +1334,8 @@
           <td><span class="payment-badge ${d.status === "credited" ? "active" : d.status === "manual_review" ? "pending" : "failed"}">${escapeHtml(d.status)}</span></td>
           <td style="font-size:11px;">${escapeHtml(d.review_reason || d.created_at)}</td>
         </tr>
-      `)
+      `;
+      })
       .join("");
   }
 
