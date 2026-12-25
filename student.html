@@ -1031,6 +1031,45 @@ content="width=device-width, initial-scale=1.0"
 <script>
 
 /* ========================================
+   CAPTURE INITIAL AUTH URL PARAMS
+   (Before Supabase client reads/clears hash)
+======================================== */
+
+const INITIAL_AUTH_SEARCH = String(window.location.search || "");
+const INITIAL_AUTH_HASH = String(window.location.hash || "");
+const initialSearchParams = new URLSearchParams(
+    INITIAL_AUTH_SEARCH.startsWith("?") ? INITIAL_AUTH_SEARCH.slice(1) : INITIAL_AUTH_SEARCH
+);
+const initialHashParams = new URLSearchParams(
+    INITIAL_AUTH_HASH.startsWith("#") ? INITIAL_AUTH_HASH.slice(1) : INITIAL_AUTH_HASH
+);
+const isInitialRecoveryRedirect =
+    INITIAL_AUTH_HASH.includes("type=recovery") ||
+    INITIAL_AUTH_SEARCH.includes("type=recovery");
+const hasInitialSignupConfirmation =
+    !isInitialRecoveryRedirect &&
+    initialHashParams.get("type") === "signup" &&
+    Boolean(initialHashParams.get("access_token"));
+const hasInitialAuthRedirectError =
+    !isInitialRecoveryRedirect &&
+    (
+        initialHashParams.has("error") ||
+        initialHashParams.has("error_code") ||
+        initialHashParams.has("error_description") ||
+        initialSearchParams.has("error") ||
+        initialSearchParams.has("error_code") ||
+        initialSearchParams.has("error_description")
+    );
+
+function cleanAuthRedirectUrl() {
+    try {
+        if (window.history && typeof window.history.replaceState === "function") {
+            window.history.replaceState(null, "", window.location.pathname || "student.html");
+        }
+    } catch (_) {}
+}
+
+/* ========================================
    SUPABASE CONFIGURATION
 ======================================== */
 
@@ -2226,7 +2265,8 @@ document
 
                                 options: {
 
-                                    data: signupMeta
+                                    data: signupMeta,
+                                    emailRedirectTo: window.location.origin + "/student.html?confirmed=1"
 
                                 }
 
@@ -3846,6 +3886,37 @@ window.addEventListener("hashchange", function() {
     }, 3000);
 
     try {
+
+        if (hasInitialSignupConfirmation) {
+
+            clearInitialAuthFallbackTimer();
+            try {
+                await supabaseClient.auth.signOut({ scope: "local" });
+            } catch (_) {}
+            cleanAuthRedirectUrl();
+            showLogin();
+            showMessage(
+                "loginMessage",
+                "Email confirmed! Please log in.",
+                "success"
+            );
+            return;
+
+        }
+
+        if (hasInitialAuthRedirectError) {
+
+            clearInitialAuthFallbackTimer();
+            cleanAuthRedirectUrl();
+            showLogin();
+            showMessage(
+                "loginMessage",
+                "This link has expired or was already used. Try logging in.",
+                "error"
+            );
+            return;
+
+        }
 
         const recovering =
             await checkPasswordRecovery();
