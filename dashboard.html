@@ -2272,6 +2272,10 @@ async function loadDashboardStudent() {
             }
 
             if (!user) {
+                try {
+                    sessionStorage.removeItem("ep_dashboard_section");
+                    sessionStorage.removeItem("ep_services_category");
+                } catch (_) {}
                 window.location.href = "student.html";
                 return;
             }
@@ -3407,6 +3411,10 @@ async function logoutStudent() {
         localStorage.removeItem("studentSubscribed");
         localStorage.removeItem("freePractice");
         localStorage.removeItem("examPilotOfflineSession");
+        try {
+            sessionStorage.removeItem("ep_dashboard_section");
+            sessionStorage.removeItem("ep_services_category");
+        } catch (_) {}
 
         window.location.href = "student.html";
 
@@ -3546,7 +3554,7 @@ maybeOpenUpgradeFromFeatureParameter();
     <script src="push-config.js" defer></script>
     <script src="push-notifications.js" defer></script>
     <script src="ai-tutor.js" defer></script>
-    <script src="store-ui.js?v=20261225-bvn1" defer></script>
+    <script src="store-ui.js?v=20261225-tab1" defer></script>
     <script src="pwa-register.js"></script>
     <script src="app-updater.js" defer></script>
     <script src="trustpilot-prompt.js" defer></script>

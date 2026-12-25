@@ -321,11 +321,38 @@
     "jamb-epin-premium-365-days": { label: "JAMB + 365-Day Premium", icon: ICON_GIFT },
   };
 
-  function setActiveDashboardSection(section) {
+  const DASHBOARD_SECTION_STORAGE_KEY = "ep_dashboard_section";
+  const SERVICES_CATEGORY_STORAGE_KEY = "ep_services_category";
+  const ALLOWED_DASHBOARD_SECTIONS = new Set(["education", "services"]);
+  const ALLOWED_SERVICES_CATEGORIES = new Set(["airtime", "data", "exam_pins", "bundles", "history"]);
+
+  function readSessionStorageSafe(key) {
+    try {
+      return typeof sessionStorage !== "undefined" ? sessionStorage.getItem(key) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeSessionStorageSafe(key, value) {
+    try {
+      if (typeof sessionStorage === "undefined") return;
+      if (!value) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, String(value));
+    } catch (_) {}
+  }
+
+  function setActiveDashboardSection(section, restoredCategory) {
     activeTab = section === "services" ? "services" : "education";
-    activeServiceCategory = null;
+    const safeCategory =
+      activeTab === "services" && restoredCategory && ALLOWED_SERVICES_CATEGORIES.has(restoredCategory)
+        ? restoredCategory
+        : null;
+    activeServiceCategory = safeCategory;
     historyReturnCategory = null;
     activeHistoryFilter = "all";
+    writeSessionStorageSafe(DASHBOARD_SECTION_STORAGE_KEY, activeTab);
+    writeSessionStorageSafe(SERVICES_CATEGORY_STORAGE_KEY, activeTab === "services" ? (safeCategory || "") : "");
     const track = document.getElementById("dashboardPagerTrack");
     const eduPanel = document.getElementById("educationPanel");
     const svcPanel = document.getElementById("servicesPanel");
@@ -362,15 +389,18 @@
   }
 
   function setActiveServiceCategory(category) {
-    if (category === "history") {
+    const normalizedCategory =
+      category && ALLOWED_SERVICES_CATEGORIES.has(category) ? category : null;
+    if (normalizedCategory === "history") {
       if (activeServiceCategory !== "history") {
         historyReturnCategory = activeServiceCategory;
         activeHistoryFilter = "all";
       }
       activeServiceCategory = "history";
     } else {
-      activeServiceCategory = category || null;
+      activeServiceCategory = normalizedCategory;
     }
+    writeSessionStorageSafe(SERVICES_CATEGORY_STORAGE_KEY, activeServiceCategory || "");
     renderServicesPanel({});
   }
 
@@ -3103,6 +3133,14 @@
   document.addEventListener("DOMContentLoaded", () => {
     bindPagerEvents();
     bindPinModalCloseHandlers();
-    setActiveDashboardSection("education");
+    const savedSection = readSessionStorageSafe(DASHBOARD_SECTION_STORAGE_KEY);
+    const initialSection =
+      savedSection && ALLOWED_DASHBOARD_SECTIONS.has(savedSection) ? savedSection : "education";
+    const savedCategory = readSessionStorageSafe(SERVICES_CATEGORY_STORAGE_KEY);
+    const initialCategory =
+      initialSection === "services" && savedCategory && ALLOWED_SERVICES_CATEGORIES.has(savedCategory)
+        ? savedCategory
+        : null;
+    setActiveDashboardSection(initialSection, initialCategory);
   });
 })();
