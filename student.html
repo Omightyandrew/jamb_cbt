@@ -928,6 +928,7 @@ content="width=device-width, initial-scale=1.0"
 
     <button
         type="submit"
+        id="registerSubmitBtn"
         class="primary-button"
     >
         Create Account
@@ -1182,9 +1183,30 @@ function showForgotPassword() {
    SHOW REGISTER
 ======================================== */
 
+let isRegisterSubmitting = false;
+
+function resetRegisterSubmitState() {
+    isRegisterSubmitting = false;
+    const submitBtn = document.getElementById("registerSubmitBtn");
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Create Account";
+    }
+}
+
 function showRegister() {
 
     hideStudentBoxes();
+    resetRegisterSubmitState();
+    const form = document.getElementById("registerForm");
+    if (form && typeof form.reset === "function") {
+        form.reset();
+    }
+    const msgEl = document.getElementById("registerMessage");
+    if (msgEl) {
+        msgEl.textContent = "";
+        msgEl.className = "message";
+    }
 
     document
         .getElementById("registerBox")
@@ -2101,6 +2123,9 @@ document
         async function(event) {
 
             event.preventDefault();
+            if (isRegisterSubmitting) return;
+
+            const submitBtn = document.getElementById("registerSubmitBtn");
 
             const fullName =
                 document
@@ -2163,6 +2188,11 @@ document
 
 
             try {
+                isRegisterSubmitting = true;
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = "Creating account…";
+                }
 
                 showMessage(
                     "registerMessage",
@@ -2207,10 +2237,15 @@ document
                 if (
                     error
                 ) {
-
+                    resetRegisterSubmitState();
+                    const rawErrMsg = String(error.message || "");
+                    const isOfflineErr = (typeof navigator !== "undefined" && navigator.onLine === false) ||
+                        /failed to fetch|networkerror|network request failed|load failed/i.test(rawErrMsg);
                     showMessage(
                         "registerMessage",
-                        error.message,
+                        isOfflineErr
+                            ? "No internet connection. Please check your network and try again."
+                            : rawErrMsg,
                         "error"
                     );
 
@@ -2222,6 +2257,7 @@ if (
     data.user.identities &&
     data.user.identities.length === 0
 ) {
+    resetRegisterSubmitState();
     showMessage(
         "registerMessage",
         "This email is already registered. Please log in, or use Forgot Password if you can't remember your password.",
@@ -2234,7 +2270,7 @@ if (
                 if (
                     !data.user
                 ) {
-
+                    resetRegisterSubmitState();
                     showMessage(
                         "registerMessage",
                         "Account could not be created.",
@@ -2269,6 +2305,10 @@ if (
                     if (
                         !saved
                     ) {
+                        if (submitBtn) {
+                            submitBtn.disabled = true;
+                            submitBtn.textContent = "Account created";
+                        }
 
                         showMessage(
                             "registerMessage",
@@ -2317,9 +2357,13 @@ if (
                 }
 
 
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = "Account created";
+                }
                 showMessage(
     "registerMessage",
-    "Account created successfully. Please check your email to confirm your account, then login. If you don't see it, check your Spam or Junk folder.",
+    "Account created successfully! Please check your email to confirm your account, then log in (check Spam or Junk if you don't see it).",
     "success"
 );
 
@@ -2332,11 +2376,16 @@ if (
                     "Registration error:",
                     error
                 );
+                resetRegisterSubmitState();
+                const rawCatchMsg = String(error?.message || "");
+                const isOfflineCatch = (typeof navigator !== "undefined" && navigator.onLine === false) ||
+                    /failed to fetch|networkerror|network request failed|load failed/i.test(rawCatchMsg);
 
                 showMessage(
                     "registerMessage",
-                    error.message ||
-                    "Registration failed.",
+                    isOfflineCatch
+                        ? "No internet connection. Please check your network and try again."
+                        : (rawCatchMsg || "Registration failed."),
                     "error"
                 );
 
