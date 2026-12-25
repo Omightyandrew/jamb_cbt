@@ -292,7 +292,7 @@
   function renderSummary() {
     const s = storeState.summary || {};
     const feesKobo = storeState.orders.reduce(
-      (acc, o) => acc + (o.payment_status === "paid" ? Number(o.customer_paystack_fee_kobo || 0) : 0),
+      (acc, o) => acc + (o.payment_status === "paid" && o.is_sandbox !== true ? Number(o.customer_paystack_fee_kobo || 0) : 0),
       0
     );
 
@@ -317,7 +317,7 @@
         Number(storeState.balanceNaira) < threshNaira;
       balNoteEl.textContent = isLow
         ? "⚠️ Wallet below alert threshold — top up VTUGATE before enabling sales"
-        : "Test (Sandbox) balance";
+        : "VTUGATE production balance";
       balNoteEl.style.color = isLow ? "#b91c1c" : "";
     }
 
@@ -325,9 +325,13 @@
     setEl("storeStatCosts", formatKobo(s.total_provider_cost_kobo || 0));
     setEl("storeStatFees", formatKobo(feesKobo));
     setEl("storeStatProfit", formatKobo(s.estimated_profit_kobo || 0));
+    const sb = s.sandbox_summary;
+    const sbText = sb && Number(sb.paid_orders || 0) > 0
+      ? ` · Sandbox / Historical: ${Number(sb.paid_orders)} paid (${formatKobo(sb.total_revenue_kobo || 0)})`
+      : "";
     setEl(
       "storeStatOrders",
-      `${Number(s.fulfilled_orders || 0)} fulfilled / ${Number(s.paid_orders || 0)} paid`
+      `${Number(s.fulfilled_orders || 0)} fulfilled / ${Number(s.paid_orders || 0)} paid${sbText}`
     );
   }
 
@@ -431,6 +435,28 @@
     return { label: s || "needs_review", style: "background:#ffedd5;color:#c2410c;" };
   }
 
+  function classifyProductEnvironment(p, cfg) {
+    const syncEnv = String(cfg?.vtugate_sync_metadata?.environment || cfg?.vtugate_approved_sync_metadata?.environment || "").trim().toLowerCase();
+    const isConfirmedSandbox =
+      syncEnv === "sandbox" ||
+      cfg?.vtugate_sync_metadata?.is_sandbox === true ||
+      cfg?.vtugate_approved_sync_metadata?.is_sandbox === true ||
+      /sandbox/i.test(String(p?.slug || "")) ||
+      /sandbox/i.test(String(cfg?.vtugate_plan_code || ""));
+    if (isConfirmedSandbox) return "sandbox";
+
+    const status = String(cfg?.vtugate_plan_status || "").trim().toLowerCase();
+    const isUnmappedLegacy =
+      isDataBundleProduct(p) &&
+      !cfg?.vtugate_service_id &&
+      !cfg?.vtugate_parent_service_id &&
+      !String(cfg?.vtugate_plan_code || "").trim();
+    if (status === "legacy_unreviewed" || isUnmappedLegacy) {
+      return "historical";
+    }
+    return "production";
+  }
+
   function renderProductsTable() {
     const tbody = document.getElementById("storeProductsBody");
     if (!tbody) return;
@@ -443,10 +469,15 @@
       return;
     }
 
+    const envFilterEl = document.getElementById("storeProductEnvFilter");
+    const envFilter = envFilterEl ? String(envFilterEl.value || "production").trim().toLowerCase() : "all";
     const filterVal = String(document.getElementById("storeProductFilter")?.value || "").trim();
     const dataTypeFilter = String(document.getElementById("storeDataTypeFilter")?.value || "").trim().toLowerCase();
     const planStatusFilter = String(document.getElementById("storePlanStatusFilter")?.value || "").trim().toLowerCase();
     const visibleProducts = storeState.products.filter((p) => {
+      const prodEnv = classifyProductEnvironment(p, p.admin_config || {});
+      if (envFilter === "production" && prodEnv !== "production") return false;
+      if (envFilter === "historical" && prodEnv === "production") return false;
       if (dataTypeFilter) {
         if (!isDataBundleProduct(p)) return false;
         const rowType = String(p.admin_config?.vtugate_data_type || "").trim().toLowerCase();
@@ -526,6 +557,13 @@
                   : "background:#f1f5f9;color:#475569;";
           const metaParts = [netLabel, p.data_size_label, p.data_validity_label].filter(Boolean);
           const statusBadge = formatPlanStatusBadge(cfg.vtugate_plan_status);
+          const prodEnv = classifyProductEnvironment(p, cfg);
+          const envBadgeHtml =
+            prodEnv === "sandbox"
+              ? '<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;background:#fef2f2;color:#b91c1c;">Sandbox / Historical</span>'
+              : prodEnv === "historical"
+                ? '<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;background:#fef3c7;color:#92400e;">Historical / Unverified</span>'
+                : "";
           const reviewReason = cfg.vtugate_review_reason ? String(cfg.vtugate_review_reason) : "";
           const approvedAtText = cfg.vtugate_approved_at
             ? new Date(cfg.vtugate_approved_at).toLocaleString()
@@ -540,6 +578,7 @@
                   <strong>${escapeHtml(p.name)}</strong>
                   <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;${dataTypeStyle}">${escapeHtml(dataTypeLabel)}</span>
                   <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;${statusBadge.style}">${escapeHtml(statusBadge.label)}</span>
+                  ${envBadgeHtml}
                 </div>
                 <div style="font-size:11px;color:#637169;">${escapeHtml(p.slug)}${metaParts.length ? " · " + escapeHtml(metaParts.join(" · ")) : ""}</div>
                 ${reviewReason ? `<div style="font-size:11px;color:#b45309;margin-top:2px;">Reason: ${escapeHtml(reviewReason)}</div>` : ""}
@@ -856,10 +895,14 @@
           o.payment_status === "paid" && o.provider_cost_kobo !== null && o.provider_cost_kobo !== undefined
             ? `<div style="font-size:10px;color:#0f172a;">VTUGATE Cost: ${escapeHtml(formatKobo(o.provider_cost_kobo))} · Profit: ${escapeHtml(formatKobo(Number(o.product_amount_kobo || 0) - Number(o.provider_cost_kobo || 0)))}</div>`
             : "";
+        const sandboxBadge =
+          o.is_sandbox === true || o.wallet_is_test === true
+            ? ' <span class="payment-badge pending" title="Confirmed sandbox/test record">Sandbox / Historical</span>'
+            : "";
 
         return `
           <tr>
-            <td><strong>${escapeHtml(o.order_reference)}</strong><div style="font-size:10px;color:#637169;">${escapeHtml(o.created_at)}</div></td>
+            <td><strong>${escapeHtml(o.order_reference)}</strong>${sandboxBadge}<div style="font-size:10px;color:#637169;">${escapeHtml(o.created_at)}</div></td>
             <td>
               ${escapeHtml(o.product_name_snapshot)}
               ${phoneLine}
@@ -956,11 +999,14 @@
     } else {
       tbody.innerHTML = storeLogsState.items
         .map((item) => {
+          const sandboxBadge = item.is_sandbox === true || item.is_test === true
+            ? ' <span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:#fef2f2;color:#b91c1c;">Sandbox / Historical</span>'
+            : "";
           if (tab === "orders_fulfilment") {
             return `
               <tr>
                 <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
-                <td><strong>${escapeHtml(item.order_reference)}</strong><div style="font-size:10px;color:#637169;">${escapeHtml(item.user_id)}</div></td>
+                <td><strong>${escapeHtml(item.order_reference)}</strong>${sandboxBadge}<div style="font-size:10px;color:#637169;">${escapeHtml(item.user_id)}</div></td>
                 <td>${escapeHtml(item.product_name)}<div style="font-size:10px;color:#637169;">${escapeHtml(item.category)}</div></td>
                 <td><span class="payment-badge ${escapeHtml(item.payment_status)}">${escapeHtml(String(item.payment_method || "paystack").toUpperCase())}: ${escapeHtml(item.payment_status)}</span></td>
                 <td><span class="payment-badge">${escapeHtml(item.fulfilment_status)}</span>${item.wallet_refund_status && item.wallet_refund_status !== "not_applicable" ? `<div style="font-size:10px;color:#92400e;">Refund: ${escapeHtml(item.wallet_refund_status)}</div>` : ""}</td>
@@ -978,7 +1024,7 @@
               <tr>
                 <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
                 <td>${escapeHtml(item.source)}</td>
-                <td><strong>${escapeHtml(item.reference || "—")}</strong>${item.provider_id ? `<div style="font-size:10px;color:#637169;">${escapeHtml(item.provider_id)}</div>` : ""}</td>
+                <td><strong>${escapeHtml(item.reference || "—")}</strong>${sandboxBadge}${item.provider_id ? `<div style="font-size:10px;color:#637169;">${escapeHtml(item.provider_id)}</div>` : ""}</td>
                 <td style="font-size:11px;">${escapeHtml(item.user_id || "—")}</td>
                 <td style="font-size:11px;">Gross: ${escapeHtml(formatKobo(item.gross_amount_kobo || 0))}<br>Fee: ${escapeHtml(formatKobo(item.fee_kobo || 0))} · Net: ${escapeHtml(formatKobo(item.net_amount_kobo || 0))}</td>
                 <td><span class="payment-badge">${escapeHtml(item.status)}</span></td>
@@ -992,7 +1038,7 @@
               <tr>
                 <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
                 <td style="font-size:11px;">${escapeHtml(item.actor_user_id || "system")}</td>
-                <td><strong>${escapeHtml(item.action)}</strong></td>
+                <td><strong>${escapeHtml(item.action)}</strong>${sandboxBadge}</td>
                 <td style="font-size:11px;">${escapeHtml(item.entity_type)} (${escapeHtml(item.entity_id)})</td>
                 <td style="font-size:11px;color:#637169;">${escapeHtml(detailText)}</td>
               </tr>
@@ -1018,7 +1064,7 @@
             <tr>
               <td style="font-size:11px;">${escapeHtml(item.timestamp)}</td>
               <td>${escapeHtml(item.activity_type)}</td>
-              <td style="font-size:11px;"><strong>${escapeHtml(item.reference || "—")}</strong></td>
+              <td style="font-size:11px;"><strong>${escapeHtml(item.reference || "—")}</strong>${sandboxBadge}</td>
               <td style="font-size:11px;">${escapeHtml(item.user_id || "system")}</td>
               <td><span class="payment-badge">${escapeHtml(item.status)}</span></td>
               <td>${item.amount_kobo !== null && item.amount_kobo !== undefined ? escapeHtml(formatKobo(item.amount_kobo)) : "—"}</td>
@@ -1921,6 +1967,7 @@
       if (errors.length === 0) {
         localStorage.setItem("exampilot_vtugate_last_success_sync", JSON.stringify({
           at: syncTime,
+          environment: res?.environment || null,
           inserted: Number(res?.inserted_count || 0),
           updated: Number(res?.updated_count || 0),
           conflicts: Number(res?.conflict_count || 0),
@@ -1928,20 +1975,28 @@
       } else {
         localStorage.setItem("exampilot_vtugate_last_failed_sync", JSON.stringify({
           at: syncTime,
+          environment: res?.environment || null,
           errors: errors.slice(0, 5),
         }));
       }
     } catch (_) { /* ignore storage errors */ }
+
+    const formatSyncEnvLabel = (env) => {
+      const normalized = String(env || "").trim().toLowerCase();
+      if (normalized === "production") return "[PRODUCTION]";
+      if (normalized === "sandbox") return "[SANDBOX]";
+      return "[Unknown / Historical]";
+    };
 
     const parts = [];
     try {
       const lastOk = JSON.parse(localStorage.getItem("exampilot_vtugate_last_success_sync") || "null");
       const lastErr = JSON.parse(localStorage.getItem("exampilot_vtugate_last_failed_sync") || "null");
       if (lastOk?.at) {
-        parts.push(`<div style="color:#15803d;"><strong>Last successful sync:</strong> ${escapeHtml(String(lastOk.at))} (${Number(lastOk.inserted || 0)} inserted, ${Number(lastOk.updated || 0)} updated)</div>`);
+        parts.push(`<div style="color:#15803d;"><strong>Last successful sync: ${escapeHtml(formatSyncEnvLabel(lastOk.environment))}</strong> ${escapeHtml(String(lastOk.at))} (${Number(lastOk.inserted || 0)} inserted, ${Number(lastOk.updated || 0)} updated)</div>`);
       }
       if (lastErr?.at) {
-        parts.push(`<div style="color:#b91c1c;"><strong>Last failed/partial sync:</strong> ${escapeHtml(String(lastErr.at))} — ${escapeHtml((lastErr.errors || []).join("; "))}</div>`);
+        parts.push(`<div style="color:#b91c1c;"><strong>Last failed/partial sync: ${escapeHtml(formatSyncEnvLabel(lastErr.environment))}</strong> ${escapeHtml(String(lastErr.at))} — ${escapeHtml((lastErr.errors || []).join("; "))}</div>`);
       }
     } catch (_) { /* ignore storage errors */ }
     const insertedCount = Number(res?.inserted_count || 0);

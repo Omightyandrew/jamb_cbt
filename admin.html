@@ -2016,6 +2016,11 @@ Reports are calculated from your existing Supabase tables.
 
   <h4 style="margin:0 0 10px;font-size:14px;">Products, Pricing &amp; VTUGATE Mappings</h4>
   <div class="subscription-toolbar" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:10px;">
+    <select id="storeProductEnvFilter" onchange="window.examStoreAdmin?.renderProducts?.()">
+      <option value="production" selected>View: Production</option>
+      <option value="historical">View: Historical / Sandbox</option>
+      <option value="all">View: All</option>
+    </select>
     <select id="storeProductFilter" onchange="window.examStoreAdmin?.renderProducts?.()">
       <option value="">All Categories</option>
       <option value="exam">JAMB, WAEC &amp; Bundles</option>
@@ -10211,7 +10216,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261225-vtugate-reprice"></script>
+<script src="admin-store.js?v=20261225-sandbox-sep"></script>
 
 </body>
 </html>
