@@ -291,10 +291,17 @@
 
   function renderSummary() {
     const s = storeState.summary || {};
-    const feesKobo = storeState.orders.reduce(
-      (acc, o) => acc + (o.payment_status === "paid" && o.is_sandbox !== true ? Number(o.customer_paystack_fee_kobo || 0) : 0),
-      0
-    );
+    const feesKobo =
+      s.total_paystack_fee_kobo !== undefined && s.total_paystack_fee_kobo !== null
+        ? Number(s.total_paystack_fee_kobo || 0)
+        : storeState.orders.reduce(
+            (acc, o) =>
+              acc +
+              (o.payment_status === "paid" && o.env_classification === "PRODUCTION_VERIFIED"
+                ? Number(o.customer_paystack_fee_kobo || 0)
+                : 0),
+            0
+          );
 
     const setEl = (id, text) => {
       const el = document.getElementById(id);
@@ -326,12 +333,22 @@
     setEl("storeStatFees", formatKobo(feesKobo));
     setEl("storeStatProfit", formatKobo(s.estimated_profit_kobo || 0));
     const sb = s.sandbox_summary;
-    const sbText = sb && Number(sb.paid_orders || 0) > 0
-      ? ` · Sandbox / Historical: ${Number(sb.paid_orders)} paid (${formatKobo(sb.total_revenue_kobo || 0)})`
-      : "";
+    const hist = s.historical_summary;
+    const unk = s.unknown_summary;
+    const extraParts = [];
+    if (sb && Number(sb.paid_orders || 0) > 0) {
+      extraParts.push(`Sandbox: ${Number(sb.paid_orders)} paid (${formatKobo(sb.total_revenue_kobo || 0)})`);
+    }
+    if (hist && Number(hist.paid_orders || 0) > 0) {
+      extraParts.push(`Historical / Unverified: ${Number(hist.paid_orders)} paid (${formatKobo(hist.total_revenue_kobo || 0)})`);
+    }
+    if (unk && Number(unk.total_orders || 0) > 0) {
+      extraParts.push(`Unknown: ${Number(unk.total_orders)} (${Number(unk.paid_orders || 0)} paid)`);
+    }
+    const extraText = extraParts.length ? ` · ${extraParts.join(" · ")}` : "";
     setEl(
       "storeStatOrders",
-      `${Number(s.fulfilled_orders || 0)} fulfilled / ${Number(s.paid_orders || 0)} paid${sbText}`
+      `${Number(s.fulfilled_orders || 0)} fulfilled / ${Number(s.paid_orders || 0)} paid${extraText}`
     );
   }
 
@@ -893,12 +910,17 @@
           : "";
         const costProfitLine =
           o.payment_status === "paid" && o.provider_cost_kobo !== null && o.provider_cost_kobo !== undefined
-            ? `<div style="font-size:10px;color:#0f172a;">VTUGATE Cost: ${escapeHtml(formatKobo(o.provider_cost_kobo))} · Profit: ${escapeHtml(formatKobo(Number(o.product_amount_kobo || 0) - Number(o.provider_cost_kobo || 0)))}</div>`
+            ? `<div style="font-size:10px;color:#0f172a;">Provider Cost: ${escapeHtml(formatKobo(o.provider_cost_kobo))} · Profit: ${escapeHtml(formatKobo(Number(o.product_amount_kobo || 0) - Number(o.provider_cost_kobo || 0)))}</div>`
             : "";
+        const envClass = String(o.env_classification || "").trim().toUpperCase();
         const sandboxBadge =
-          o.is_sandbox === true || o.wallet_is_test === true
+          envClass === "SANDBOX_VERIFIED" || o.is_sandbox === true || o.wallet_is_test === true
             ? ' <span class="payment-badge pending" title="Confirmed sandbox/test record">Sandbox / Historical</span>'
-            : "";
+            : envClass === "HISTORICAL_UNVERIFIED"
+              ? ' <span class="payment-badge" style="background:#fef3c7;color:#92400e;" title="Historical order without environment flag">Historical / Unverified</span>'
+              : envClass === "UNKNOWN"
+                ? ' <span class="payment-badge" style="background:#f1f5f9;color:#475569;" title="Environment unknown">Unknown</span>'
+                : "";
 
         return `
           <tr>
