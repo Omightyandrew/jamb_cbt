@@ -2047,46 +2047,71 @@
         ${tabsHtml}
         ${msgHtml}
         <p class="ep-checkout-help" style="margin-bottom:10px;">
-          Generate your permanent bank account number for wallet top-ups. In live mode, banks require your 11-digit BVN or NIN once to open the account (never stored by ExamPilot).
+          Generate your permanent bank account number for wallet top-ups. Banks require your BVN or NIN once to open the account (never stored by ExamPilot).
         </p>
         <div class="ep-checkout-field" id="epKycFieldWrap">
-          <label for="epFundKycType">Verification Type (Live accounts only)</label>
+          <label for="epFundKycType">Verification Type</label>
           <select id="epFundKycType">
-            <option value="">Not required in sandbox / check first</option>
+            <option value="">Select BVN or NIN</option>
             <option value="bvn">BVN (11 digits)</option>
             <option value="nin">NIN (11 digits)</option>
           </select>
-          <input type="text" id="epFundKycValue" inputmode="numeric" maxlength="11" placeholder="11-digit BVN or NIN (if required)" style="margin-top:6px;" />
+          <input type="text" id="epFundKycValue" inputmode="numeric" maxlength="11" placeholder="Enter your 11-digit BVN or NIN" style="margin-top:6px;" />
         </div>
         ${rulesHtml}
         <div class="ep-checkout-actions" style="margin-top:12px;">
           <button type="button" class="ep-store-btn secondary" id="epCancelCreateVaBtn">Cancel</button>
-          <button type="button" class="ep-store-btn" id="epCreateVaBtn">Generate Account Number</button>
+          <button type="button" class="ep-store-btn" id="epCreateVaBtn" disabled>Generate Account Number</button>
         </div>
       `;
       document.getElementById("epCancelCreateVaBtn")?.addEventListener("click", hideModal);
       wireTabEvents();
-      document.getElementById("epCreateVaBtn")?.addEventListener("click", async () => {
-        const btn = document.getElementById("epCreateVaBtn");
-        const kycType = String(document.getElementById("epFundKycType")?.value || "").trim();
-        const kycVal = String(document.getElementById("epFundKycValue")?.value || "").trim();
-        if (kycType && !/^\d{11}$/.test(kycVal)) {
-          renderFundBody("Please enter a valid 11-digit BVN or NIN.", true);
+      const kycTypeEl = document.getElementById("epFundKycType");
+      const kycValueEl = document.getElementById("epFundKycValue");
+      const createVaBtn = document.getElementById("epCreateVaBtn");
+      let vaCreateInFlight = false;
+      const syncCreateVaBtnState = () => {
+        if (!createVaBtn) return;
+        const selectedType = String(kycTypeEl?.value || "").trim();
+        const digitsOnly = String(kycValueEl?.value || "").replace(/\D/g, "").slice(0, 11);
+        if (kycValueEl && kycValueEl.value !== digitsOnly) {
+          kycValueEl.value = digitsOnly;
+        }
+        const valid = (selectedType === "bvn" || selectedType === "nin") && /^\d{11}$/.test(digitsOnly);
+        createVaBtn.disabled = vaCreateInFlight || !valid;
+      };
+      kycTypeEl?.addEventListener("change", syncCreateVaBtnState);
+      kycValueEl?.addEventListener("input", syncCreateVaBtnState);
+      syncCreateVaBtnState();
+      createVaBtn?.addEventListener("click", async () => {
+        if (vaCreateInFlight) return;
+        const kycType = String(kycTypeEl?.value || "").trim();
+        const kycVal = String(kycValueEl?.value || "").replace(/\D/g, "").slice(0, 11);
+        if (kycValueEl && kycValueEl.value !== kycVal) {
+          kycValueEl.value = kycVal;
+        }
+        if ((kycType !== "bvn" && kycType !== "nin") || !/^\d{11}$/.test(kycVal)) {
+          renderFundBody("Please select BVN or NIN and enter a valid 11-digit number.", true);
           return;
         }
-        const reqBody = kycType === "bvn" ? { bvn: kycVal } : kycType === "nin" ? { nin: kycVal } : {};
-        if (btn) { btn.disabled = true; btn.textContent = "Generating..."; }
+        const reqBody = kycType === "bvn" ? { bvn: kycVal } : { nin: kycVal };
+        vaCreateInFlight = true;
+        createVaBtn.disabled = true;
+        createVaBtn.textContent = "Generating...";
         try {
           const { data, error } = await client.functions.invoke("store-wallet-virtual-account", { body: reqBody });
           if (error || !data?.success || !data?.virtual_account) {
             const errMsg = await extractFunctionErrorMessage(error, data, "Could not generate virtual account.");
+            vaCreateInFlight = false;
             renderFundBody(errMsg, true);
             return;
           }
           studentVirtualAccount = data.virtual_account;
+          vaCreateInFlight = false;
           await loadExamStoreData();
           renderFundBody("Your permanent virtual account is ready.", false);
         } catch (err) {
+          vaCreateInFlight = false;
           renderFundBody(err?.message || "Could not generate virtual account.", true);
         }
       });
