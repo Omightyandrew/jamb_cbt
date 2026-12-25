@@ -2984,8 +2984,12 @@
           }
 
           const publicKey = String(orderData.paystack_public_key || "").trim();
-          if (!publicKey || !publicKey.startsWith("pk_test_")) {
-            throw new Error("Store checkout is not configured for Test Mode.");
+          const paystackEnv = String(orderData.paystack_environment || "").trim().toLowerCase();
+          const isValidKeyForEnv =
+            (paystackEnv === "production" && publicKey.startsWith("pk_live_")) ||
+            (paystackEnv === "test" && publicKey.startsWith("pk_test_"));
+          if (!isValidKeyForEnv) {
+            throw new Error("Store checkout is temporarily unavailable.");
           }
           if (!orderData.email || !orderData.order_reference || !(Number(orderData.amount_kobo) > 0)) {
             throw new Error("Order details were incomplete. Please try again.");
