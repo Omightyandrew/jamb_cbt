@@ -2051,6 +2051,7 @@ Reports are calculated from your existing Supabase tables.
     <button type="button" id="previewVtugateBulkBtn" onclick="window.examStoreAdmin?.previewVtugateBulkActivation?.()" style="background:#0369a1;">Preview Production Bulk Activation</button>
     <button type="button" id="repriceZeroMarkupPreviewBtn" onclick="window.examStoreAdmin?.repriceVtugateZeroMarkupPreview?.()" style="background:#0f766e;">Preview Zero-Markup Reprice &amp; Activation</button>
     <button type="button" id="repriceZeroMarkupApplyBtn" onclick="window.examStoreAdmin?.applyVtugateZeroMarkupReprice?.()" style="background:#15803d;">Apply Zero-Markup Reprice &amp; Activate</button>
+    <button type="button" id="applyVtugateBulkBtn" onclick="window.examStoreAdmin?.applyVtugateBulkActivation?.()" style="background:#b45309;">Activate Verified Production Plans</button>
   </div>
   <p id="examStoreProductStatusMsg" style="margin:0 0 8px;font-size:12px;font-weight:700;"></p>
   <div id="storeDataSyncSummary" style="display:none;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid #d1fae5;background:#f8fafc;font-size:12px;line-height:1.5;"></div>
@@ -2111,6 +2112,7 @@ Reports are calculated from your existing Supabase tables.
       <option value="pending_attention" selected>Needs Attention (Recovery / Pending / Failed)</option>
       <option value="">All Recent Orders</option>
       <option value="vending_failed">Vending Failed</option>
+      <option value="refunded">Refunded</option>
       <option value="manual_review">Manual Review</option>
       <option value="fulfilled">Fulfilled</option>
       <option value="pending">Pending Payment</option>
@@ -10217,7 +10219,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261227-comm1"></script>
+<script src="admin-store.js?v=20261227-pwr1"></script>
 
 </body>
 </html>

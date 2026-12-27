@@ -920,14 +920,21 @@
   function formatStudentOrderStatus(order) {
     const paymentStatus = String(order.payment_status || "").toLowerCase();
     const fulfilmentStatus = String(order.fulfilment_status || "").toLowerCase();
+    const walletRefundStatus = String(order.wallet_refund_status || "").toLowerCase();
     const isAirtimeOrder =
       order.pin_delivery_status === "not_applicable" ||
       (order.face_value_kobo !== null &&
         order.face_value_kobo !== undefined &&
         Number(order.face_value_kobo) > 0);
 
-    if (paymentStatus === "refunded") {
-      return "Order failed — Your wallet has been refunded.";
+    if (paymentStatus === "refunded" || walletRefundStatus === "refunded") {
+      return "Order failed — Refunded to Store Wallet.";
+    }
+    if (walletRefundStatus === "processing") {
+      return "Order failed — Refund Processing to your Store Wallet.";
+    }
+    if (walletRefundStatus.startsWith("manual_review_")) {
+      return "Order failed — Refund Under Review. Please contact support with your Order Reference.";
     }
 
     if (isAirtimeOrder) {
@@ -949,9 +956,12 @@
     if (paymentStatus === "paid" && fulfilmentStatus === "fulfilled") {
       return 'PIN Ready — Tap "View PIN" to see your code';
     }
+    if (paymentStatus === "paid" && fulfilmentStatus === "manual_review") {
+      return "Under Review — Please check back shortly or contact support.";
+    }
     if (
       paymentStatus === "paid" &&
-      ["pending", "vending", "vending_pending", "manual_review"].includes(fulfilmentStatus)
+      ["pending", "vending", "vending_pending"].includes(fulfilmentStatus)
     ) {
       return "Payment confirmed — Preparing your PIN. Refresh this page to check your PIN delivery status.";
     }
@@ -1039,10 +1049,17 @@
   function getShortOrderStatus(order) {
     const paymentStatus = String(order.payment_status || "").toLowerCase();
     const fulfilmentStatus = String(order.fulfilment_status || "").toLowerCase();
+    const walletRefundStatus = String(order.wallet_refund_status || "").toLowerCase();
     const { kind } = classifyOrderKind(order);
 
-    if (paymentStatus === "refunded") {
-      return { label: "Refunded", cls: "is-pending" };
+    if (paymentStatus === "refunded" || walletRefundStatus === "refunded") {
+      return { label: "Refunded to Store Wallet", cls: "is-pending" };
+    }
+    if (walletRefundStatus === "processing") {
+      return { label: "Refund Processing", cls: "is-pending" };
+    }
+    if (walletRefundStatus.startsWith("manual_review_")) {
+      return { label: "Refund Under Review", cls: "is-failed" };
     }
     if (paymentStatus === "paid" && fulfilmentStatus === "fulfilled") {
       return { label: kind === "pin" ? "PIN Ready" : "Successful", cls: "is-success" };

@@ -829,8 +829,14 @@
           o.payment_status !== "failed" &&
           ["pending", "vending", "vending_pending", "vending_failed", "manual_review"].includes(o.fulfilment_status);
         const needsWalletRefundRetry =
-          o.payment_method === "wallet" &&
-          String(o.wallet_refund_status || "").startsWith("manual_review_");
+          (o.payment_method === "wallet" &&
+            String(o.wallet_refund_status || "").startsWith("manual_review_")) ||
+          (o.payment_method === "paystack" &&
+            o.payment_status === "paid" &&
+            o.fulfilment_status === "vending_failed" &&
+            typeof o.is_test === "boolean" &&
+            (String(o.wallet_refund_status || "").startsWith("manual_review_") ||
+              o.wallet_refund_status === "not_applicable"));
         const needsEmailAction =
           o.payment_status === "paid" &&
           o.fulfilment_status === "fulfilled" &&
@@ -891,12 +897,18 @@
           ? `<div style="font-size:10px;color:#b91c1c;margin-top:2px;">${escapeHtml(String(o.email_last_error).slice(0, 140))}</div>`
           : "";
         const canRetryWalletRefund =
-          o.payment_method === "wallet" &&
-          String(o.wallet_refund_status || "").startsWith("manual_review_");
+          (o.payment_method === "wallet" &&
+            String(o.wallet_refund_status || "").startsWith("manual_review_")) ||
+          (o.payment_method === "paystack" &&
+            o.payment_status === "paid" &&
+            o.fulfilment_status === "vending_failed" &&
+            typeof o.is_test === "boolean" &&
+            (String(o.wallet_refund_status || "").startsWith("manual_review_") ||
+              o.wallet_refund_status === "not_applicable"));
         const actionBtnHtml = canRequery
           ? `<button type="button" class="payment-action" data-requery-order="${escapeHtml(o.id)}">Check Provider Delivery Status</button>`
           : canRetryWalletRefund
-            ? `<button type="button" class="payment-action" data-retry-wallet-refund="${escapeHtml(o.id)}">Retry Wallet Refund</button>`
+            ? `<button type="button" class="payment-action" data-retry-wallet-refund="${escapeHtml(o.id)}">${o.payment_method === "paystack" ? "Credit Store Wallet Refund" : "Retry Wallet Refund"}</button>`
             : canResendEmail
               ? `<button type="button" class="payment-action" data-resend-email="${escapeHtml(o.id)}">Retry Email</button>`
               : canRecoverEmail
@@ -943,7 +955,8 @@
             <td>${escapeHtml(formatKobo(o.product_amount_kobo))}${faceMarkupLine}<div style="font-size:10px;color:#637169;">Fee: ${escapeHtml(formatKobo(o.customer_paystack_fee_kobo))}</div>${costProfitLine}</td>
             <td>
               <span class="payment-badge ${escapeHtml(o.payment_status)}">${escapeHtml((o.payment_method || "paystack").toUpperCase())}: ${escapeHtml(o.payment_status)}</span>
-              ${o.wallet_refund_status && o.wallet_refund_status !== "not_applicable" ? `<div style="font-size:10px;color:#92400e;margin-top:3px;">Refund: ${escapeHtml(o.wallet_refund_status)}</div>` : ""}
+              ${o.paystack_reference ? `<div style="font-size:10px;color:#637169;margin-top:2px;">Ref: ${escapeHtml(o.paystack_reference)}</div>` : ""}
+              ${o.wallet_refund_status && o.wallet_refund_status !== "not_applicable" ? `<div style="font-size:10px;color:#92400e;margin-top:3px;">Refund: ${escapeHtml(o.wallet_refund_status)} · Destination: ExamPilot Store Wallet · Amount: ${escapeHtml(formatKobo(o.product_amount_kobo || 0))}${o.wallet_refunded_at ? ` · At: ${escapeHtml(o.wallet_refunded_at)}` : ""}${o.wallet_refund_review_reason ? ` · Reason: ${escapeHtml(String(o.wallet_refund_review_reason).slice(0, 120))}` : ""}</div>` : ""}
             </td>
             <td><span class="payment-badge ${fulfilmentBadgeClass}">Fulfil: ${escapeHtml(o.fulfilment_status)}</span></td>
             <td>
