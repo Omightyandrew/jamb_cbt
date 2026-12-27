@@ -940,6 +940,9 @@
       ) {
         return "Failed";
       }
+      if (paymentStatus === "paid" && fulfilmentStatus === "manual_review") {
+        return "Under Review — Please check back shortly or contact support.";
+      }
       return "Processing";
     }
 
@@ -1049,6 +1052,9 @@
       (paymentStatus === "paid" && fulfilmentStatus === "vending_failed")
     ) {
       return { label: "Failed", cls: "is-failed" };
+    }
+    if (paymentStatus === "paid" && fulfilmentStatus === "manual_review") {
+      return { label: "Under Review", cls: "is-pending" };
     }
     return { label: "Processing", cls: "is-pending" };
   }
