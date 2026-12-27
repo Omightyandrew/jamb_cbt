@@ -336,6 +336,9 @@
     const hist = s.historical_summary;
     const unk = s.unknown_summary;
     const extraParts = [];
+    if (Number(s.total_vtugate_commission_kobo || 0) > 0) {
+      extraParts.push(`VTUGATE Commission: ${formatKobo(s.total_vtugate_commission_kobo)}`);
+    }
     if (Number(s.unfulfilled_paid_kobo || 0) > 0) {
       extraParts.push(`Unfulfilled Paid: ${formatKobo(s.unfulfilled_paid_kobo)}`);
     }
