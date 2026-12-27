@@ -328,7 +328,7 @@
       balNoteEl.style.color = isLow ? "#b91c1c" : "";
     }
 
-    setEl("storeStatRevenue", formatKobo(s.total_revenue_kobo || 0));
+    setEl("storeStatRevenue", formatKobo(s.fulfilled_revenue_kobo ?? s.total_revenue_kobo ?? 0));
     setEl("storeStatCosts", formatKobo(s.total_provider_cost_kobo || 0));
     setEl("storeStatFees", formatKobo(feesKobo));
     setEl("storeStatProfit", formatKobo(s.estimated_profit_kobo || 0));
@@ -336,11 +336,17 @@
     const hist = s.historical_summary;
     const unk = s.unknown_summary;
     const extraParts = [];
+    if (Number(s.unfulfilled_paid_kobo || 0) > 0) {
+      extraParts.push(`Unfulfilled Paid: ${formatKobo(s.unfulfilled_paid_kobo)}`);
+    }
+    if (Number(s.refunded_orders || 0) > 0) {
+      extraParts.push(`Refunded: ${Number(s.refunded_orders)} (${formatKobo(s.refunded_amount_kobo || 0)})`);
+    }
     if (sb && Number(sb.paid_orders || 0) > 0) {
-      extraParts.push(`Sandbox: ${Number(sb.paid_orders)} paid (${formatKobo(sb.total_revenue_kobo || 0)})`);
+      extraParts.push(`Sandbox: ${Number(sb.paid_orders)} paid (${formatKobo(sb.cash_collected_kobo ?? sb.total_revenue_kobo ?? 0)})`);
     }
     if (hist && Number(hist.paid_orders || 0) > 0) {
-      extraParts.push(`Historical / Unverified: ${Number(hist.paid_orders)} paid (${formatKobo(hist.total_revenue_kobo || 0)})`);
+      extraParts.push(`Historical / Unverified: ${Number(hist.paid_orders)} paid (${formatKobo(hist.cash_collected_kobo ?? hist.total_revenue_kobo ?? 0)})`);
     }
     if (unk && Number(unk.total_orders || 0) > 0) {
       extraParts.push(`Unknown: ${Number(unk.total_orders)} (${Number(unk.paid_orders || 0)} paid)`);
