@@ -10,6 +10,7 @@
     balanceNaira: null,
     settings: null,
     adminSettings: null,
+    vtugateCachedServices: [],
     auditLogs: [],
     errors: {
       products: null,
@@ -409,7 +410,12 @@
     const slug = String(p.slug || "").trim().toLowerCase();
     if (slug.startsWith("airtime-")) return true;
     const serviceId = Number(p.admin_config?.vtugate_service_id || 0);
-    if ([58, 312, 243, 274].includes(serviceId)) return true;
+    const dynamicAirtimeIds = Array.isArray(storeState.vtugateCachedServices)
+      ? storeState.vtugateCachedServices
+          .filter((s) => String(s?.service_type || "").toLowerCase() === "airtime")
+          .map((s) => Number(s.service_id))
+      : [];
+    if (serviceId > 0 && dynamicAirtimeIds.includes(serviceId)) return true;
     const name = String(p.name || "").trim().toLowerCase();
     return name.includes("airtime");
   }
@@ -2990,6 +2996,141 @@
     }
   }
 
+  function renderVtugateMappingManager(payload) {
+    const el = document.getElementById("storeVtugateMappingManager");
+    if (!el) return;
+    const mappings = Array.isArray(payload?.mappings) ? payload.mappings : [];
+    const history = Array.isArray(payload?.history) ? payload.history : [];
+    const cachedServices = Array.isArray(payload?.cached_services) ? payload.cached_services : [];
+    storeState.vtugateCachedServices = cachedServices;
+
+    const serviceOptions = cachedServices
+      .filter((s) => s.is_available === true)
+      .map(
+        (s) =>
+          `<option value="${escapeHtml(String(s.service_id))}">${escapeHtml(String(s.service_id))} — ${escapeHtml(s.service_name || "Service " + s.service_id)} (${escapeHtml(s.service_type)}${s.raw_payload?.network_name ? " / " + escapeHtml(String(s.raw_payload.network_name)) : ""})</option>`,
+      )
+      .join("");
+
+    const rowsHtml = mappings
+      .map((m) => {
+        const currentAvailBadge = m.current_service_present
+          ? m.current_service_available
+            ? '<span style="color:#15803d;font-weight:700;">Available</span>'
+            : '<span style="color:#b91c1c;font-weight:700;">Unavailable</span>'
+          : '<span style="color:#b45309;font-weight:700;">Absent</span>';
+        const best = m.best_candidate;
+        const suggestedText =
+          m.outcome === "exact_ok"
+            ? '<span style="color:#15803d;">Matched</span>'
+            : best
+              ? `<strong>${escapeHtml(String(best.service_id))}</strong> (${escapeHtml(best.service_name)})`
+              : '<span style="color:#64748b;">No candidate</span>';
+        const confColors = { high: "#15803d", medium: "#b45309", low: "#b91c1c", none: "#64748b" };
+        const confBadge = `<span style="color:${confColors[m.confidence] || "#334155"};font-weight:700;text-transform:uppercase;">${escapeHtml(m.confidence)}</span>`;
+        const selectId = `mapSelect_${escapeHtml(m.product_id)}`;
+        const actionHtml =
+          m.outcome === "exact_ok"
+            ? `<select id="${selectId}" style="font-size:11px;max-width:160px;"><option value="">Change manually…</option>${serviceOptions}</select>
+               <button type="button" onclick="window.examStoreAdmin?.applyVtugateServiceMapping?.('${escapeHtml(m.product_id)}','manual_select',document.getElementById('${selectId}')?.value)" style="font-size:11px;padding:3px 7px;">Set</button>`
+            : `${best ? `<button type="button" onclick="window.examStoreAdmin?.applyVtugateServiceMapping?.('${escapeHtml(m.product_id)}','approve_suggestion','${escapeHtml(String(best.service_id))}')" style="font-size:11px;padding:3px 7px;background:#15803d;color:#fff;">Approve ${escapeHtml(String(best.service_id))}</button>` : ""}
+               <button type="button" onclick="window.examStoreAdmin?.applyVtugateServiceMapping?.('${escapeHtml(m.product_id)}','reject_suggestion','${escapeHtml(String(best?.service_id || ""))}')" style="font-size:11px;padding:3px 7px;background:#64748b;color:#fff;">Reject</button>
+               <select id="${selectId}" style="font-size:11px;max-width:150px;"><option value="">Select manually…</option>${serviceOptions}</select>
+               <button type="button" onclick="window.examStoreAdmin?.applyVtugateServiceMapping?.('${escapeHtml(m.product_id)}','manual_select',document.getElementById('${selectId}')?.value)" style="font-size:11px;padding:3px 7px;">Apply</button>`;
+        return `<tr>
+          <td><strong>${escapeHtml(m.name)}</strong><br><span style="color:#64748b;font-size:11px;">${escapeHtml(m.category)}${m.network ? " • " + escapeHtml(m.network) : ""}</span></td>
+          <td>${escapeHtml(String(m.current_service_id ?? "—"))} (${currentAvailBadge})</td>
+          <td>${suggestedText}</td>
+          <td>${confBadge}<br><span style="font-size:11px;color:#475569;">${escapeHtml(m.reason)}</span></td>
+          <td>${actionHtml}</td>
+        </tr>`;
+      })
+      .join("");
+
+    const historyHtml = history
+      .slice(0, 10)
+      .map((h) => {
+        const canRevert =
+          (h.status === "approved" || h.status === "auto_applied") &&
+          h.previous_service_id;
+        return `<tr>
+          <td style="font-size:11px;">${escapeHtml(String(h.created_at || "").slice(0, 19).replace("T", " "))}</td>
+          <td>${escapeHtml(String(h.previous_service_id ?? "—"))} → <strong>${escapeHtml(String(h.new_service_id ?? "—"))}</strong></td>
+          <td><span style="font-weight:700;">${escapeHtml(String(h.status))}</span> (${escapeHtml(String(h.match_confidence))})</td>
+          <td style="font-size:11px;">${escapeHtml(String(h.match_reason || ""))}</td>
+          <td>${canRevert ? `<button type="button" onclick="window.examStoreAdmin?.applyVtugateServiceMapping?.('${escapeHtml(String(h.product_id))}','revert_mapping','${escapeHtml(String(h.previous_service_id))}','${escapeHtml(String(h.id))}')" style="font-size:11px;padding:2px 6px;background:#b45309;color:#fff;">Revert</button>` : "—"}</td>
+        </tr>`;
+      })
+      .join("");
+
+    el.style.display = "block";
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <strong>VTUGATE Flexible Service Mappings (${mappings.length})</strong>
+        <button type="button" onclick="document.getElementById('storeVtugateMappingManager').style.display='none'" style="font-size:11px;padding:2px 8px;">Close</button>
+      </div>
+      <div style="overflow:auto;max-height:260px;margin-bottom:10px;">
+        <table class="payment-table" style="font-size:12px;">
+          <thead><tr><th>Product</th><th>Current ID</th><th>Suggested</th><th>Match Explanation</th><th>Actions</th></tr></thead>
+          <tbody>${rowsHtml || '<tr><td colspan="5">No mappings to review.</td></tr>'}</tbody>
+        </table>
+      </div>
+      <details>
+        <summary style="cursor:pointer;font-weight:700;font-size:12px;">Mapping History (${history.length})</summary>
+        <div style="overflow:auto;max-height:200px;margin-top:6px;">
+          <table class="payment-table" style="font-size:11px;">
+            <thead><tr><th>Time</th><th>Change</th><th>Status</th><th>Reason</th><th>Revert</th></tr></thead>
+            <tbody>${historyHtml || '<tr><td colspan="5">No mapping history yet.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </details>
+    `;
+  }
+
+  async function loadVtugateServiceMappings() {
+    const btn = document.getElementById("loadVtugateMappingsBtn");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Loading…";
+    }
+    try {
+      const data = await callAdminFunction("store-admin-actions", {
+        action: "list_mapping_suggestions",
+      });
+      renderVtugateMappingManager(data);
+    } catch (err) {
+      setProductStatus(err.message || "Failed to load service mappings.", "#b91c1c");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Service Mappings";
+      }
+    }
+  }
+
+  async function applyVtugateServiceMapping(productId, mode, serviceId, historyId) {
+    if ((mode === "approve_suggestion" || mode === "manual_select") && !serviceId) {
+      setProductStatus("Please select a service ID first.", "#b45309");
+      return;
+    }
+    try {
+      const data = await callAdminFunction("store-admin-actions", {
+        action: "apply_service_mapping",
+        product_id: productId,
+        mode,
+        service_id: serviceId ? Number(serviceId) : null,
+        history_id: historyId || null,
+      });
+      setProductStatus(
+        `Mapping updated (${data.mode}): ${data.previous_service_id ?? "—"} → ${data.new_service_id ?? "unchanged"}.`,
+        "#15803d",
+      );
+      await loadVtugateServiceMappings();
+    } catch (err) {
+      setProductStatus(err.message || "Failed to update service mapping.", "#b91c1c");
+    }
+  }
+
   window.examStoreAdmin = {
     load: loadExamStoreAdmin,
     saveSettings: saveStoreSettings,
@@ -3009,6 +3150,8 @@
     checkEducationCatalogue,
     loadVtugateServiceMonitor,
     refreshVtugateServices,
+    loadVtugateServiceMappings,
+    applyVtugateServiceMapping,
     copyCatalogueDiagnosticJson,
     previewVtugateBulkActivation,
     repriceVtugateZeroMarkupPreview,

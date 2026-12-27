@@ -2049,6 +2049,7 @@ Reports are calculated from your existing Supabase tables.
     <button type="button" id="checkEducationCatalogBtn" onclick="window.examStoreAdmin?.checkEducationCatalogue?.()" style="background:#0f172a;">Inspect Exam PIN Prices</button>
     <button type="button" id="refreshVtugateServicesBtn" onclick="window.examStoreAdmin?.refreshVtugateServices?.()" style="background:#0284c7;">Refresh VTUGATE Services</button>
     <button type="button" id="loadVtugateServiceMonitorBtn" onclick="window.examStoreAdmin?.loadVtugateServiceMonitor?.()" style="background:#334155;">Service Monitor</button>
+    <button type="button" id="loadVtugateMappingsBtn" onclick="window.examStoreAdmin?.loadVtugateServiceMappings?.()" style="background:#4f46e5;">Service Mappings</button>
     <button type="button" id="syncDataCatalogBtn" onclick="window.examStoreAdmin?.syncDataCatalog?.()">↻ Sync VTUGATE Data Catalogue</button>
     <button type="button" id="previewVtugateBulkBtn" onclick="window.examStoreAdmin?.previewVtugateBulkActivation?.()" style="background:#0369a1;">Preview Production Bulk Activation</button>
     <button type="button" id="repriceZeroMarkupPreviewBtn" onclick="window.examStoreAdmin?.repriceVtugateZeroMarkupPreview?.()" style="background:#0f766e;">Preview Zero-Markup Reprice &amp; Activation</button>
@@ -2058,6 +2059,7 @@ Reports are calculated from your existing Supabase tables.
   <p id="examStoreProductStatusMsg" style="margin:0 0 8px;font-size:12px;font-weight:700;"></p>
   <div id="storeDataSyncSummary" style="display:none;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid #d1fae5;background:#f8fafc;font-size:12px;line-height:1.5;"></div>
   <div id="storeVtugateServiceMonitor" style="display:none;margin:0 0 14px;padding:12px;border-radius:10px;border:1px solid #bae6fd;background:#f8fafc;font-size:12px;line-height:1.5;"></div>
+  <div id="storeVtugateMappingManager" style="display:none;margin:0 0 14px;padding:12px;border-radius:10px;border:1px solid #c7d2fe;background:#f8fafc;font-size:12px;line-height:1.5;"></div>
   <div id="storeDataCatalogueInspector" style="display:none;margin:0 0 14px;padding:12px;border-radius:10px;border:1px solid #cbd5e1;background:#ffffff;font-size:12px;line-height:1.5;"></div>
   <div class="payment-table-wrap" style="margin-bottom:18px;">
     <table class="payment-table">
@@ -10222,7 +10224,7 @@ async function adminLogout(){
 </script>
 
 <script src="utme-challenge-admin.js"></script>
-<script src="admin-store.js?v=20261227-sd1"></script>
+<script src="admin-store.js?v=20261227-fm1"></script>
 
 </body>
 </html>
