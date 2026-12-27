@@ -2878,6 +2878,118 @@
     }
   }
 
+  function renderVtugateServiceMonitor(data) {
+    const box = el("storeVtugateServiceMonitor");
+    if (!box) return;
+    box.style.display = "block";
+    if (!data || data.success !== true) {
+      box.innerHTML = `<div style="color:#b91c1c;font-weight:700;">${escapeHtml(data?.message || "Could not load VTUGATE service monitor.")}</div>`;
+      return;
+    }
+    const s = data.summary || {};
+    const services = Array.isArray(data.services) ? data.services : [];
+    const staleWarn = s.is_stale
+      ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-weight:700;margin-left:8px;">Stale Catalogue Warning</span>`
+      : `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#15803d;font-weight:700;margin-left:8px;">Fresh</span>`;
+
+    const rowsHtml = services
+      .map((svc) => {
+        const badge = svc.is_available
+          ? `<span class="payment-badge active">Available (${escapeHtml(svc.provider_status || "active")})</span>`
+          : `<span class="payment-badge failed">Unavailable (${escapeHtml(svc.provider_status || "inactive")})</span>`;
+        const newTag = svc.is_newly_discovered
+          ? ` <span class="payment-badge pending">New</span>`
+          : "";
+        return `
+          <tr>
+            <td><strong>${escapeHtml(svc.service_id)}</strong>${newTag}</td>
+            <td>${escapeHtml(svc.service_type || "other")}</td>
+            <td>${escapeHtml(svc.network || "—")}</td>
+            <td>${escapeHtml(svc.service_name || "—")}</td>
+            <td>${badge}</td>
+            <td>${escapeHtml(svc.last_checked_at || "—")}</td>
+            <td>${escapeHtml(svc.last_available_at || "—")}</td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <div><strong>VTUGATE Service Monitor</strong>${staleWarn}</div>
+        <div style="font-size:11px;color:#475569;">
+          Status: <strong>${escapeHtml(s.current_sync_status || "never_run")}</strong> ·
+          Last Success: <strong>${escapeHtml(s.last_successful_sync_at || "Never")}</strong> ·
+          Last Attempt: <strong>${escapeHtml(s.last_attempted_sync_at || "Never")}</strong>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px;">
+        <span>Discovered: <strong>${Number(s.total_services || 0)}</strong></span>
+        <span>Available: <strong style="color:#15803d;">${Number(s.available_services || 0)}</strong></span>
+        <span>Unavailable: <strong style="color:#b91c1c;">${Number(s.unavailable_services || 0)}</strong></span>
+        <span>Newly Discovered: <strong>${Number(s.newly_discovered_services || 0)}</strong></span>
+        <span>Changed (24h): <strong>${Number(s.changed_services || 0)}</strong></span>
+      </div>
+      ${s.most_recent_error ? `<div style="color:#b91c1c;margin-bottom:8px;"><strong>Most Recent Error:</strong> ${escapeHtml(s.most_recent_error)}</div>` : ""}
+      <div class="payment-table-wrap" style="max-height:260px;overflow:auto;">
+        <table class="payment-table">
+          <thead>
+            <tr>
+              <th>Service ID</th>
+              <th>Category</th>
+              <th>Network</th>
+              <th>Name</th>
+              <th>Provider Status</th>
+              <th>Last Checked</th>
+              <th>Last Available</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || `<tr><td colspan="7" class="empty-payments">No cached VTUGATE services yet. Click Refresh VTUGATE Services.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  async function loadVtugateServiceMonitor() {
+    const box = el("storeVtugateServiceMonitor");
+    if (box) {
+      box.style.display = "block";
+      box.textContent = "Loading VTUGATE service monitor...";
+    }
+    try {
+      const data = await callStoreAdmin("get_vtugate_service_monitor", {});
+      renderVtugateServiceMonitor(data);
+    } catch (err) {
+      renderVtugateServiceMonitor({ success: false, message: err?.message || "Failed to load service monitor." });
+    }
+  }
+
+  async function refreshVtugateServices() {
+    const btn = el("refreshVtugateServicesBtn");
+    const box = el("storeVtugateServiceMonitor");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Refreshing Services...";
+    }
+    if (box) {
+      box.style.display = "block";
+      box.textContent = "Refreshing VTUGATE service catalogue...";
+    }
+    try {
+      await callStoreAdmin("refresh_vtugate_services", {});
+      await loadVtugateServiceMonitor();
+    } catch (err) {
+      renderVtugateServiceMonitor({ success: false, message: err?.message || "Service refresh failed." });
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "Refresh VTUGATE Services";
+      }
+    }
+  }
+
   window.examStoreAdmin = {
     load: loadExamStoreAdmin,
     saveSettings: saveStoreSettings,
@@ -2895,6 +3007,8 @@
     resolveVtugateConflict,
     checkDataCatalogue,
     checkEducationCatalogue,
+    loadVtugateServiceMonitor,
+    refreshVtugateServices,
     copyCatalogueDiagnosticJson,
     previewVtugateBulkActivation,
     repriceVtugateZeroMarkupPreview,
