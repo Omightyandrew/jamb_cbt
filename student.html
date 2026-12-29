@@ -17,7 +17,7 @@ content="width=device-width, initial-scale=1.0"
 <link rel="stylesheet" href="brand.css">
 <link rel="icon" type="image/svg+xml" href="assets/logo/favicon.svg">
 <link rel="apple-touch-icon" href="assets/logo/apple-touch-icon.png">
-<meta name="theme-color" content="#14213D">
+<meta name="theme-color" content="#0A302E">
 <meta property="og:title" content="ExamPilot">
 <meta property="og:description" content="Prepare smarter for JAMB with ExamPilot.">
 <meta property="og:image" content="assets/logo/og-image.png">
@@ -600,6 +600,63 @@ content="width=device-width, initial-scale=1.0"
 </head>
 
 <body>
+<style>
+  #epSplashScreen {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483646;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #0A302E;
+    color: #FFFFFF;
+    transition: opacity 0.2s ease;
+  }
+  #epSplashScreen.ep-splash-hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  #epSplashScreen .ep-splash-logo {
+    width: min(220px, 60vw);
+    height: auto;
+    display: block;
+  }
+  #epSplashScreen .ep-splash-version {
+    position: absolute;
+    bottom: max(20px, env(safe-area-inset-bottom, 20px));
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    color: rgba(255, 255, 255, 0.72);
+  }
+</style>
+<div id="epSplashScreen" role="status" aria-label="Loading ExamPilot">
+  <img class="ep-splash-logo" src="assets/logo/logo-mono-light.svg" alt="ExamPilot">
+  <div class="ep-splash-version">v1.0.1</div>
+</div>
+<script>
+  (function () {
+    var hidden = false;
+    window.hideExamPilotSplash = function () {
+      if (hidden) return;
+      hidden = true;
+      var el = document.getElementById("epSplashScreen");
+      if (!el) return;
+      el.classList.add("ep-splash-hidden");
+      setTimeout(function () {
+        if (el && el.parentNode) el.parentNode.removeChild(el);
+      }, 220);
+    };
+    setTimeout(function () {
+      if (typeof window.hideExamPilotSplash === "function") {
+        window.hideExamPilotSplash();
+      }
+    }, 4500);
+  })();
+</script>
 
 <div class="student-page" id="studentPage">
 
@@ -1176,6 +1233,8 @@ function showLogin() {
         ?.classList
         .remove("hidden");
 
+    window.hideExamPilotSplash?.();
+
 }
 
 
@@ -1198,6 +1257,8 @@ function showForgotPassword() {
         .getElementById("forgotPasswordBox")
         ?.classList
         .remove("hidden");
+
+    window.hideExamPilotSplash?.();
 
     const email =
         document
@@ -1251,6 +1312,8 @@ function showRegister() {
         .getElementById("registerBox")
         ?.classList
         .remove("hidden");
+
+    window.hideExamPilotSplash?.();
 
 }
 
@@ -1384,6 +1447,8 @@ async function checkPasswordRecovery() {
         )
         ?.classList
         .remove("hidden");
+
+    window.hideExamPilotSplash?.();
 
     return true;
 

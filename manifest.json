@@ -5,8 +5,8 @@
   "start_url": "./student.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F4F6F8",
-  "theme_color": "#14213D",
+  "background_color": "#0A302E",
+  "theme_color": "#0A302E",
   "icons": [
     {
       "src": "assets/logo/app-icon-192.png",
