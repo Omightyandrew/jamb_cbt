@@ -438,8 +438,18 @@
       url: ROOT + "/",
       logo: resolveUrl("/assets/logo/logo-compact.svg"),
       email: "support@exampilot.com.ng",
+      contactPoint: [
+        {
+          "@type": "ContactPoint",
+          telephone: "+2349155371499",
+          contactType: "customer support",
+          email: "support@exampilot.com.ng",
+          availableLanguage: ["en"]
+        }
+      ],
       sameAs: [
-        "https://youtube.com/@exampilotng1"
+        "https://youtube.com/@exampilotng1",
+        "https://whatsapp.com/channel/0029VbEVryL3GJOpGf7Dre2U"
       ]
     };
   }
@@ -525,6 +535,12 @@
                   '<svg class="seo-footer__icon seo-footer__icon--email" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>' +
                   '<span>support@exampilot.com.ng</span>' +
                 '</a>' +
+                '<a class="seo-footer__email" href="https://wa.me/2349155371499" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp ExamPilot Support">' +
+                  '<span>WhatsApp Support: 09155371499</span>' +
+                '</a>' +
+                '<a class="seo-footer__email" href="https://whatsapp.com/channel/0029VbEVryL3GJOpGf7Dre2U" target="_blank" rel="noopener noreferrer" aria-label="Official ExamPilot WhatsApp Channel">' +
+                  '<span>Official WhatsApp Channel (Updates)</span>' +
+                '</a>' +
               '</div>' +
               '<div class="seo-footer__social" aria-label="Official Social Channels">' +
                 '<a class="seo-footer__social-link" href="https://youtube.com/@exampilotng1" target="_blank" rel="noopener noreferrer" aria-label="ExamPilot on YouTube" title="ExamPilot on YouTube">' +
@@ -566,7 +582,7 @@
               '<li><a href="/privacy/">Privacy Policy</a></li>' +
               '<li><a href="/refund-policy/">Refund Policy</a></li>' +
               '<li><a href="/terms.html">Terms &amp; Conditions</a></li>' +
-              '<li><a href="mailto:support@exampilot.com.ng">Support &amp; Contact</a></li>' +
+              '<li><a href="/contact/">Contact &amp; Support</a></li>' +
             "</ul></div>" +
           "</div>" +
           '<div class="seo-footer__bottom"><span>© ' + new Date().getFullYear() + ' ExamPilot · <a href="/about/" style="color:inherit;text-decoration:underline;">About</a> · <a href="/faq/" style="color:inherit;text-decoration:underline;">FAQ</a> · <a href="/privacy/" style="color:inherit;text-decoration:underline;">Privacy</a> · <a href="/refund-policy/" style="color:inherit;text-decoration:underline;">Refund Policy</a> · <a href="/terms.html" style="color:inherit;text-decoration:underline;">Terms</a> · <a href="mailto:support@exampilot.com.ng" style="color:inherit;text-decoration:underline;">support@exampilot.com.ng</a></span><span>Study smarter. Prepare with purpose.</span></div>' +
