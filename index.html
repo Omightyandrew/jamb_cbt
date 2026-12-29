@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JAMB, WAEC, NECO &amp; NABTEB CBT Practice + Exam PINs &amp; Data | ExamPilot</title>
+  <title>JAMB, WAEC, NECO &amp; NABTEB CBT, PINs &amp; Data | ExamPilot</title>
   <meta name="description" content="Practise JAMB, WAEC, NECO &amp; NABTEB CBT online with AI tutoring and mock exams, plus buy JAMB ePIN, WAEC &amp; NABTEB PINs, airtime, and data bundles on ExamPilot.">
   <meta name="robots" content="index,follow">
   <link rel="canonical" href="https://exampilot.com.ng/">
@@ -32,8 +32,8 @@
   <main class="seo-main">
     <section class="seo-hero seo-hero--has-backdrop">
       <div class="seo-hero__backdrop" aria-hidden="true">
-        <video class="seo-hero__video" autoplay muted loop playsinline poster="media/heroposter.jpg" preload="metadata">
-          <source src="media/hero-bg.mp4" type="video/mp4">
+        <video class="seo-hero__video" autoplay muted loop playsinline poster="media/heroposter.jpg" preload="none">
+          <source data-src="media/hero-bg.mp4" type="video/mp4">
         </video>
         <div class="seo-hero__overlay"></div>
       </div>
@@ -311,6 +311,22 @@
       var video = document.querySelector('.seo-hero__video');
       if (!video) return;
 
+      var prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var isDesktopOrTablet = window.matchMedia && window.matchMedia('(min-width: 768px)').matches;
+      var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      var saveData = Boolean(conn && conn.saveData);
+      var slowNet = Boolean(conn && typeof conn.effectiveType === 'string' && /^(slow-2g|2g)$/i.test(conn.effectiveType));
+
+      if (prefersReducedMotion || !isDesktopOrTablet || saveData || slowNet) {
+        return;
+      }
+
+      var source = video.querySelector('source[data-src]');
+      if (source && !source.getAttribute('src')) {
+        source.setAttribute('src', source.getAttribute('data-src'));
+        video.load();
+      }
+
       function resumeHeroVideo() {
         if (!document.hidden && video.paused) {
           var playPromise = video.play();
@@ -320,6 +336,7 @@
         }
       }
 
+      resumeHeroVideo();
       document.addEventListener('visibilitychange', resumeHeroVideo);
       window.addEventListener('focus', resumeHeroVideo);
     }());
