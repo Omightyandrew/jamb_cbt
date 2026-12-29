@@ -529,7 +529,7 @@
               '<a class="seo-brand" href="/" aria-label="ExamPilot home">' +
                 '<img class="ep-logo" src="' + LIGHT_LOGO + '" alt="ExamPilot">' +
               "</a>" +
-              '<p class="seo-footer__description">Nigeria\'s premier exam preparation platform for JAMB, WAEC, NECO, and NABTEB with focused CBT practice, AI tutoring, and syllabus guidance.</p>' +
+              '<p class="seo-footer__description">CBT exam preparation for JAMB, WAEC, NECO, and NABTEB plus Exam PINs, Airtime, and Data bundles.</p>' +
               '<div class="seo-footer__contact">' +
                 '<a class="seo-footer__email" href="mailto:support@exampilot.com.ng" aria-label="Email ExamPilot Support">' +
                   '<svg class="seo-footer__icon seo-footer__icon--email" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>' +
@@ -551,41 +551,28 @@
                 '</a>' +
               '</div>' +
             "</div>" +
-            '<div><h2>Exams</h2><ul>' +
-              '<li><a href="/jamb/">JAMB (UTME)</a></li>' +
-              '<li><a href="/waec/">WAEC (WASSCE)</a></li>' +
-              '<li><a href="/neco/">NECO (SSCE)</a></li>' +
-              '<li><a href="/nabteb/">NABTEB (NBC/NTC)</a></li>' +
-            "</ul></div>" +
-            '<div><h2>Features</h2><ul>' +
-              '<li><a href="/mock-exams/">CBT Mock Exams</a></li>' +
-              '<li><a href="/ai-tutor/">AI Study Tutor</a></li>' +
-              '<li><a href="/daily-challenge/">Daily Challenge</a></li>' +
-              '<li><a href="/novels/">Literature Library</a></li>' +
-            "</ul></div>" +
-            '<div><h2>Services</h2><ul>' +
+            '<div><h2>Store Services</h2><ul>' +
               '<li><a href="/store/">Store Overview</a></li>' +
+              '<li><a href="/jamb-epin/">JAMB ePIN</a></li>' +
+              '<li><a href="/waec-result-checker-pin/">WAEC Result Checker PIN</a></li>' +
+              '<li><a href="/nabteb-pin/">NABTEB PIN</a></li>' +
               '<li><a href="/airtime-recharge/">Airtime Recharge</a></li>' +
               '<li><a href="/data-bundles/">Data Bundles</a></li>' +
-              '<li><a href="/waec-result-checker-pin/">WAEC Result Checker PIN</a></li>' +
-              '<li><a href="/jamb-epin/">JAMB ePIN</a></li>' +
-              '<li><a href="/nabteb-pin/">NABTEB PIN</a></li>' +
-            "</ul><h2>Resources &amp; Legal</h2><ul>" +
-              '<li><a href="/about/">About ExamPilot</a></li>' +
-              '<li><a href="/faq/">FAQ</a></li>' +
+            "</ul></div>" +
+            '<div><h2>Exam Prep &amp; Help</h2><ul>' +
               '<li><a href="/jamb/cbt/">JAMB CBT Practice</a></li>' +
-              '<li><a href="/jamb/syllabus/">JAMB Syllabus</a></li>' +
-              '<li><a href="/jamb/practice-questions/">Practice Questions</a></li>' +
-              '<li><a href="/jamb/brochure/">Brochure &amp; Courses</a></li>' +
-              '<li><a href="/student.html">Sign In</a></li>' +
-              '<li><a href="/student.html#register">Register</a></li>' +
-              '<li><a href="/privacy/">Privacy Policy</a></li>' +
+              '<li><a href="/mock-exams/">Mock Exams</a></li>' +
+              '<li><a href="/faq/">FAQ</a></li>' +
+              '<li><a href="/contact/">Contact</a></li>' +
+            "</ul></div>" +
+            '<div><h2>Policies</h2><ul>' +
               '<li><a href="/refund-policy/">Refund Policy</a></li>' +
+              '<li><a href="/privacy/">Privacy Policy</a></li>' +
               '<li><a href="/terms.html">Terms &amp; Conditions</a></li>' +
-              '<li><a href="/contact/">Contact &amp; Support</a></li>' +
+              '<li><a href="/about/">About ExamPilot</a></li>' +
             "</ul></div>" +
           "</div>" +
-          '<div class="seo-footer__bottom"><span>© ' + new Date().getFullYear() + ' ExamPilot · <a href="/about/" style="color:inherit;text-decoration:underline;">About</a> · <a href="/faq/" style="color:inherit;text-decoration:underline;">FAQ</a> · <a href="/privacy/" style="color:inherit;text-decoration:underline;">Privacy</a> · <a href="/refund-policy/" style="color:inherit;text-decoration:underline;">Refund Policy</a> · <a href="/terms.html" style="color:inherit;text-decoration:underline;">Terms</a> · <a href="mailto:support@exampilot.com.ng" style="color:inherit;text-decoration:underline;">support@exampilot.com.ng</a></span><span>Study smarter. Prepare with purpose.</span></div>' +
+          '<div class="seo-footer__bottom"><span>© ' + new Date().getFullYear() + ' ExamPilot — Study smarter. Prepare with purpose.</span></div>' +
         "</div>" +
       "</footer>";
   }
